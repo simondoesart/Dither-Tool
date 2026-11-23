@@ -391,6 +391,7 @@
   <div class="section">
     <h2>Export</h2>
     <button class="btn ghost" id="savePng">Save PNG (current frame)</button>
+    <button class="btn ghost" id="saveSvg" style="margin-top:8px">Save SVG (current frame)</button>
     <div class="row" style="margin-top:10px">
       <label>Sequence FPS</label>
       <input type="range" id="seqFps" min="12" max="60" value="30" />
@@ -749,6 +750,8 @@ function render(){
   const maxS = state.maxScale;
 
   $('#resBadge').textContent = `${cols} × ${rows}`;
+  const ops = [];
+  state.lastFrame = { mode:'shapes', w:out.w, h:out.h, bg: state.bgTransparent ? null : state.bg, ops };
 
   for (let y=0; y<rows; y++){
     for (let x=0; x<cols; x++){
@@ -782,6 +785,7 @@ function render(){
       const cx = x * cellW + cellW/2;
       const cy = y * cellH + cellH/2;
       ctx.drawImage(shape.img, cx - size/2, cy - size/2, size, size);
+      ops.push([bucket, cx - size/2, cy - size/2, size]);
     }
   }
 }
@@ -840,6 +844,8 @@ function renderBars(){
   }
 
   ctx.fillStyle = state.bars.fg;
+  const ops = [];
+  state.lastFrame = { mode:'bars', w:out.w, h:out.h, bg: state.bars.bgTransparent ? null : state.bars.bg, fg: state.bars.fg, ops };
 
   $('#resBadge').textContent = `${cols} × ${rows}`;
 
@@ -877,8 +883,80 @@ function renderBars(){
       else      { w = innerW * thick; h = innerH; }
       if (w < 0.3 || h < 0.3) continue;
       ctx.fillRect(cx - w/2, cy - h/2, w, h);
+      ops.push([cx - w/2, cy - h/2, w, h]);
     }
   }
+}
+
+/* ====================== SVG EXPORT ====================== */
+const r2 = v => Math.round(v*100)/100;
+const escAttr = v => String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+
+// Turn an uploaded slot SVG into a <symbol>, recoloured to one solid colour
+// (vector equivalent of the canvas 'source-in' tint).
+function shapeToSymbol(svgText, id, color){
+  const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (!root || root.nodeName.toLowerCase() !== 'svg') return null;
+  let vb = root.getAttribute('viewBox');
+  if (!vb){
+    const w = parseFloat(root.getAttribute('width')) || 100;
+    const h = parseFloat(root.getAttribute('height')) || 100;
+    vb = `0 0 ${w} ${h}`;
+  }
+  // Prefix ids so gradients/clipPaths from different slots don't collide
+  root.querySelectorAll('[id]').forEach(el=>{
+    const old = el.id, nu = `${id}-${old}`;
+    el.id = nu;
+    root.querySelectorAll('*').forEach(o=>{
+      for (const at of Array.from(o.attributes)){
+        if (at.value.includes(`#${old}`)) o.setAttribute(at.name, at.value.split(`url(#${old})`).join(`url(#${nu})`).split(`"#${old}"`).join(`"#${nu}"`));
+        if ((at.name==='href'||at.name==='xlink:href') && at.value===`#${old}`) o.setAttribute(at.name, `#${nu}`);
+      }
+    });
+  });
+  root.querySelectorAll('*').forEach(el=>{
+    for (const a of ['fill','stroke']){
+      const v = el.getAttribute(a);
+      if (v && v !== 'none') el.setAttribute(a, color);
+    }
+    const st = el.getAttribute('style');
+    if (st) el.setAttribute('style', st.replace(/(fill|stroke)\s*:\s*(?!none)[^;]+/g, `$1:${color}`));
+  });
+  root.querySelectorAll('stop').forEach(el=>{ el.setAttribute('stop-color', color); });
+  const inner = Array.from(root.childNodes).map(n=>new XMLSerializer().serializeToString(n)).join('')
+    .replace(/ xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g,'');
+  return `<symbol id="${id}" viewBox="${escAttr(vb)}" fill="${color}">${inner}</symbol>`;
+}
+
+function buildFrameSvg(f){
+  const parts = [`<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${f.w}" height="${f.h}" viewBox="0 0 ${f.w} ${f.h}">`];
+  if (f.bg) parts.push(`<rect id="background" width="${f.w}" height="${f.h}" fill="${f.bg}"/>`);
+  if (f.mode === 'bars'){
+    parts.push(`<g id="bars" fill="${f.fg}">`);
+    for (const [x,y,w,h] of f.ops) parts.push(`<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}"/>`);
+    parts.push(`</g>`);
+  } else {
+    const defs = [], used = new Set(f.ops.map(o=>o[0]));
+    for (const i of used){
+      const sh = state.shapes[i];
+      const sym = sh && sh.svgText ? shapeToSymbol(sh.svgText, `shape${i+1}`, sh.color) : null;
+      if (sym) defs.push(sym);
+    }
+    parts.push(`<defs>${defs.join('')}</defs>`);
+    const byBucket = {};
+    for (const o of f.ops) (byBucket[o[0]] ||= []).push(o);
+    for (const i of Object.keys(byBucket).sort()){
+      const sh = state.shapes[i];
+      const op = sh.alpha ?? 1;
+      parts.push(`<g id="shape${+i+1}-cells"${op < 1 ? ` opacity="${op}"` : ''}>`);
+      for (const [, x, y, s] of byBucket[i]) parts.push(`<use href="#shape${+i+1}" xlink:href="#shape${+i+1}" x="${r2(x)}" y="${r2(y)}" width="${r2(s)}" height="${r2(s)}"/>`);
+      parts.push(`</g>`);
+    }
+  }
+  parts.push(`</svg>`);
+  return parts.join('\n');
 }
 
 /* ====================== UNIFIED PLAYBACK LOOP ====================== */
@@ -1039,6 +1117,17 @@ function wire(){
     a.download = `dither-${Date.now()}.png`;
     a.href = canvas.toDataURL('image/png');
     a.click();
+  });
+
+  // Save SVG
+  $('#saveSvg').addEventListener('click', ()=>{
+    if (!state.source || !state.lastFrame) return alert('Load an image or video first.');
+    const svg = buildFrameSvg(state.lastFrame);
+    const a = document.createElement('a');
+    a.download = `dither-${Date.now()}.svg`;
+    a.href = URL.createObjectURL(new Blob([svg], { type:'image/svg+xml' }));
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
   });
 
   // Sequence FPS
