@@ -18,12 +18,15 @@
     --radius:10px;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Arial, sans-serif;
+    --tl-h:236px;
+    --tl-label:180px;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--sans);height:100%}
   body{display:grid;grid-template-columns:1fr 360px;height:100vh;overflow:hidden}
+  .main{display:flex;flex-direction:column;min-width:0;height:100vh}
   /* Stage */
-  .stage{position:relative;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;background:
+  .stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;background:
     radial-gradient(circle at 20% 0%, #161618 0%, #0b0b0c 60%)}
   .stage .frame{
     position:relative;
@@ -44,7 +47,7 @@
     background-size:16px 16px;
     background-position:0 0, 0 8px, 8px -8px, -8px 0;
   }
-  canvas#out{display:block;max-width:100%;max-height:calc(100vh - 48px);image-rendering:pixelated}
+  canvas#out{display:block;max-width:100%;max-height:calc(100vh - 48px - var(--tl-h));image-rendering:pixelated}
   .empty{
     color:var(--muted);font-size:13px;letter-spacing:.04em;text-transform:uppercase;
     padding:60px 40px;border:1px dashed #2a2a2e;border-radius:8px;text-align:center;
@@ -171,8 +174,72 @@
   details[open] summary{color:#fff}
   kbd{font-family:var(--mono);background:#26262a;padding:1px 5px;border-radius:3px;font-size:10px}
 
+  /* ====== Keyframe buttons (panel + timeline) ====== */
+  .kf-btn{width:16px;height:16px;flex:none;border:0;background:transparent;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+  .kf-btn::before{content:'';width:7px;height:7px;transform:rotate(45deg);border:1.5px solid #55555c;transition:all .1s}
+  .kf-btn:hover::before{border-color:#fff}
+  .kf-btn.animated::before{border-color:var(--accent)}
+  .kf-btn.on-key::before{background:var(--accent);border-color:var(--accent)}
+  .row:has(> .kf-btn){gap:6px}
+  .row:has(> .kf-btn) label{white-space:nowrap}
+  .row:has(> .kf-btn) input[type=range]{width:140px}
+  .kf-inline{display:inline-block;width:7px;height:7px;transform:rotate(45deg);border:1.5px solid #8b8b90;margin:0 3px 1px}
+
+  /* ====== Timeline ====== */
+  .timeline{height:var(--tl-h);flex:none;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;font-size:11px;user-select:none;-webkit-user-select:none}
+  .tl-bar{display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);height:38px;flex:none}
+  .tl-btn{background:#26262a;border:1px solid var(--line);color:#fff;border-radius:6px;height:24px;min-width:26px;padding:0 8px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-family:var(--sans)}
+  .tl-btn:hover{background:#2f2f34}
+  .tl-time{font-family:var(--mono);color:#fff;margin:0 4px}
+  .tl-time .dim{color:var(--muted)}
+  .tl-field{color:var(--muted);display:flex;align-items:center;gap:5px}
+  .tl-field input{width:54px;background:#26262a;border:1px solid var(--line);color:#fff;border-radius:5px;font:11px var(--mono);padding:3px 5px}
+  .tl-field input:disabled{opacity:.5}
+  .tl-spacer{flex:1}
+  .tl-title{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-right:4px}
+  .tl-main{flex:1;display:flex;min-height:0}
+  .tl-scroll{flex:1;overflow-y:auto;overflow-x:hidden;position:relative;min-width:0}
+  .tl-rows{position:relative;min-height:100%}
+  .tl-row{display:flex;height:26px;border-bottom:1px solid #1d1d21}
+  .tl-ruler-row{position:sticky;top:0;z-index:4;background:var(--panel);height:24px;border-bottom:1px solid var(--line)}
+  .tl-label{width:var(--tl-label);flex:none;display:flex;align-items:center;gap:6px;padding:0 6px 0 10px;border-right:1px solid var(--line);background:var(--panel)}
+  .tl-ruler-row .tl-label{color:var(--muted);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+  .tl-name{flex:1;color:#d3d3d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl-name em{font-style:normal;color:var(--muted);font-size:9px;margin-left:5px;text-transform:uppercase;letter-spacing:.08em}
+  .tl-v{font-family:var(--mono);color:#fff;min-width:34px;text-align:right}
+  .tl-nav{display:flex;align-items:center}
+  .tl-nav button{background:none;border:0;color:var(--muted);cursor:pointer;width:16px;height:18px;padding:0;font-size:13px;line-height:1}
+  .tl-nav button:hover{color:#fff}
+  .tl-row.other-mode .tl-name,.tl-row.other-mode .tl-v{opacity:.4}
+  .tl-lane{flex:1;position:relative;min-width:0;cursor:crosshair}
+  .tl-ruler{flex:1;position:relative;min-width:0;cursor:ew-resize;overflow:hidden}
+  .tl-tick{position:absolute;bottom:0;width:1px;height:5px;background:#3a3a40}
+  .tl-tick.major{height:9px;background:#5a5a62}
+  .tl-tick span{position:absolute;left:4px;bottom:7px;font-family:var(--mono);font-size:9px;color:var(--muted);white-space:nowrap}
+  .tl-seg{position:absolute;top:50%;height:2px;margin-top:-1px;background:#4a4a52;pointer-events:none}
+  .tl-seg.hold{background:repeating-linear-gradient(90deg,#4a4a52 0 4px,transparent 4px 7px)}
+  .tl-key{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;background:#cfcfd3;border:1px solid #000;cursor:grab;transform:rotate(45deg);z-index:2}
+  .tl-key.eased{transform:none;border-radius:50%}
+  .tl-key.hold{transform:none;border-radius:1px}
+  .tl-key:hover{background:#fff}
+  .tl-key.sel{background:var(--accent);box-shadow:0 0 0 2px rgba(232,65,66,.35)}
+  .tl-playhead{position:absolute;top:0;bottom:0;width:1px;margin-left:-.5px;background:var(--accent);z-index:5;pointer-events:none}
+  .tl-playhead::before{content:'';position:absolute;top:0;left:-5px;border:5px solid transparent;border-top:7px solid var(--accent)}
+  .tl-empty{padding:14px 12px;color:var(--muted);line-height:1.6;max-width:560px}
+  .tl-insp{width:300px;flex:none;border-left:1px solid var(--line);padding:10px;display:flex;gap:10px}
+  #easeCanvas{width:120px;height:120px;background:#0f0f11;border:1px solid var(--line);border-radius:6px;cursor:crosshair;flex:none;touch-action:none}
+  .tl-insp-col{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0}
+  .tl-insp-h{color:#fff;font-weight:600;text-transform:uppercase;letter-spacing:.1em;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tl-insp select{background:#26262a;color:#fff;border:1px solid var(--line);border-radius:5px;font-size:11px;padding:4px;width:100%}
+  .tl-insp-code{font-family:var(--mono);font-size:9.5px;color:var(--muted);word-break:break-all}
+  .tl-kv{display:flex;gap:6px;align-items:center;color:var(--muted)}
+  .tl-kv input{width:56px;background:#26262a;border:1px solid var(--line);color:#fff;border-radius:5px;font:11px var(--mono);padding:3px 5px}
+  .tl-insp .hint{margin-top:0;font-size:10.5px}
+
   @media (max-width: 900px){
-    body{grid-template-columns:1fr;grid-template-rows:1fr auto}
+    .main{height:auto}
+    .stage{min-height:50vh}
+    body{grid-template-columns:1fr;grid-template-rows:1fr auto;overflow:auto;height:auto}
     .panel{max-height:55vh;border-left:0;border-top:1px solid var(--line)}
     .footer{position:static;width:100%;border-left:0}
   }
@@ -180,6 +247,7 @@
 </head>
 <body>
 
+<div class="main">
 <div class="stage">
   <div class="topbar">
     <b id="modeLabel">SHAPE DITHER</b>
@@ -192,6 +260,49 @@
     <canvas id="out" style="display:none"></canvas>
   </div>
 </div>
+
+<!-- ============== TIMELINE ============== -->
+<div class="timeline" id="timeline">
+  <div class="tl-bar">
+    <span class="tl-title">Timeline</span>
+    <button class="tl-btn" id="tlStart" title="Go to start (Home)">⏮</button>
+    <button class="tl-btn" id="tlPlay" title="Play/Pause (Space)">▶</button>
+    <span class="tl-time"><span id="tlTime">0:00.00</span> <span class="dim">/ <span id="tlDur">0:05.00</span></span></span>
+    <label class="tl-field" title="Timeline length for still images. Videos use their own length.">Duration
+      <input type="number" id="tlDurInput" min="0.1" max="600" step="0.5" value="5" />s</label>
+    <span class="tl-spacer"></span>
+    <button class="tl-btn" id="tlSave" title="Download keyframes as JSON">Save keys</button>
+    <label class="tl-btn" title="Load keyframes JSON">Load keys<input type="file" id="tlLoad" accept=".json,application/json" hidden /></label>
+    <button class="tl-btn" id="tlClear" title="Remove all keyframes">Clear</button>
+  </div>
+  <div class="tl-main">
+    <div class="tl-scroll">
+      <div class="tl-rows" id="tlRows">
+        <div class="tl-row tl-ruler-row">
+          <div class="tl-label">Property</div>
+          <div class="tl-ruler" id="tlRuler"></div>
+        </div>
+        <div id="tlTrackRows"></div>
+        <div class="tl-playhead" id="tlPlayhead"></div>
+      </div>
+    </div>
+    <div class="tl-insp">
+      <canvas id="easeCanvas" title="Drag the red handles to shape the easing curve"></canvas>
+      <div class="tl-insp-col">
+        <div class="tl-insp-h" id="inspTitle">Default easing</div>
+        <select id="easeSelect"></select>
+        <div class="tl-insp-code" id="easeCode"></div>
+        <div class="tl-kv" id="inspKV" style="display:none">
+          T <input type="number" id="inspT" step="0.01" min="0" />
+          V <input type="number" id="inspV" step="1" />
+        </div>
+        <button class="tl-btn" id="inspDel" style="display:none">Delete keyframe</button>
+        <div class="hint" id="inspHint">Used for new keyframes. Select keyframes (⇧-click for several) to change their easing — it shapes the move from that key to the next.</div>
+      </div>
+    </div>
+  </div>
+</div>
+</div><!-- /.main -->
 
 <aside class="panel">
   <div class="brand">AVA LABS · INSTITUTIONS</div>
@@ -403,6 +514,7 @@
       <div class="progress-text" id="seqProgressText">0 / 0</div>
     </div>
     <div class="hint" style="margin-top:8px">
+      Keyframes are baked in. With a still image it exports the timeline duration.<br/>
       Imports into After Effects as a sequence with alpha. Numbered PNG zip — unzip, then in AE: <b>File → Import → File</b>, select the first PNG, tick <b>PNG Sequence</b>.
     </div>
   </div>
@@ -410,7 +522,10 @@
   <details>
     <summary>Tips</summary>
     <div class="hint">
-      • <kbd>Space</kbd> to play/pause video.<br/>
+      • <kbd>Space</kbd> to play/pause (video, or the timeline on a still image).<br/>
+      • Click a slider's ◇ to keyframe it. Once animated, changing the slider keys it at the playhead.<br/>
+      • Timeline: click a key to jump to it, drag to retime, <kbd>⇧</kbd>-click to multi-select, <kbd>⌫</kbd> deletes, <kbd>←</kbd>/<kbd>→</kbd> step a frame (<kbd>⇧</kbd> = 10), <kbd>⌘A</kbd> selects all keys.<br/>
+      • Easing applies to the move from a key to the next one. Pick a preset or drag the red handles.<br/>
       • Drag a file anywhere on the stage to load it.<br/>
       • For sharp dot patterns increase Grid Resolution.<br/>
       • Use Invert when working with light backgrounds.
@@ -658,28 +773,42 @@ function loadFile(file){
       $('#emptyMsg').style.display = 'none';
       canvas.style.display = 'block';
       $('#fpsBadge').style.display = 'none';
-      render();
+      // Stop any previous video so it doesn't keep the loop busy
+      if (state.prevVideo){ try{ state.prevVideo.pause(); }catch(e){} state.prevVideo = null; }
+      if (tl.time > tl.duration) tl.time = 0;
+      onSourceChanged();
+      renderAt();
     };
     img.src = url;
   } else if (file.type.startsWith('video/')){
     const vid = document.createElement('video');
     vid.src = url; vid.loop = true; vid.muted = true; vid.playsInline = true; vid.autoplay = true;
     vid.addEventListener('loadeddata', ()=>{
-      state.source = vid; state.sourceType = 'video';
+      if (state.sourceType === 'video' && state.source && state.source !== vid){ try{ state.source.pause(); }catch(e){} }
+      state.source = vid; state.sourceType = 'video'; state.prevVideo = vid;
+      tl.playing = false;
       $('#emptyMsg').style.display = 'none';
       canvas.style.display = 'block';
+      onSourceChanged();
       vid.play();
-      $('#playBtn').textContent = '❚❚';
+      updatePlayBtn();
       startLoop();
     });
-    vid.addEventListener('play', ()=>{ $('#playBtn').textContent='❚❚'; startLoop(); });
+    vid.addEventListener('play', ()=>{ updatePlayBtn(); startLoop(); });
     vid.addEventListener('pause', ()=>{ updatePlayBtn(); });
+    // When paused/scrubbing, re-render once the requested frame is ready
+    vid.addEventListener('seeked', ()=>{
+      if (state.exporting || state.source !== vid || !vid.paused) return;
+      renderAt();
+    });
   }
 }
 function updatePlayBtn(){
   const playing = (state.source && state.sourceType==='video' && !state.source.paused)
+                || (state.sourceType!=='video' && tl.playing)
                 || (state.audio.el && !state.audio.el.paused);
   $('#playBtn').textContent = playing ? '❚❚' : '▶';
+  $('#tlPlay').textContent = playing ? '❚❚' : '▶';
 }
 
 let fpsLast = performance.now(), fpsCount = 0;
@@ -964,18 +1093,27 @@ function startLoop(){
   if (state.looping || state.exporting) return;
   const isVid = state.sourceType === 'video' && state.source && !state.source.paused;
   const isAud = state.audio.el && !state.audio.el.paused;
-  if (!isVid && !isAud) return;
+  const isTl  = state.sourceType !== 'video' && tl.playing;
+  if (!isVid && !isAud && !isTl) return;
   state.looping = true;
   $('#fpsBadge').style.display = 'inline-block';
   fpsLast = performance.now(); fpsCount = 0;
+  tl.lastTick = performance.now();
   requestAnimationFrame(loopTick);
 }
 function loopTick(){
   if (!state.looping) return;
   if (state.exporting){ state.looping = false; return; }
-  render();
-  fpsCount++;
   const now = performance.now();
+  // Still images: advance our own timeline clock (loops)
+  if (state.sourceType !== 'video' && tl.playing){
+    const d = getDuration();
+    tl.time += (now - tl.lastTick) / 1000;
+    if (tl.time >= d) tl.time = d > 0 ? tl.time % d : 0;
+  }
+  tl.lastTick = now;
+  renderAt();
+  fpsCount++;
   if (now - fpsLast > 500){
     $('#fpsBadge').textContent = Math.round(fpsCount * 1000 / (now - fpsLast)) + ' fps';
     fpsCount = 0; fpsLast = now;
@@ -983,7 +1121,8 @@ function loopTick(){
   // Check whether anything is still playing
   const isVid = state.sourceType === 'video' && state.source && !state.source.paused;
   const isAud = state.audio.el && !state.audio.el.paused;
-  if (!isVid && !isAud){
+  const isTl  = state.sourceType !== 'video' && tl.playing;
+  if (!isVid && !isAud && !isTl){
     state.looping = false;
     return;
   }
@@ -1102,7 +1241,7 @@ function wire(){
 
   // Keyboard
   document.addEventListener('keydown', e=>{
-    if (e.code === 'Space' && (state.sourceType === 'video' || state.audio.el)){
+    if (e.code === 'Space' && (state.source || state.audio.el)){
       // Avoid stealing space from input focus
       if (document.activeElement && /input|button|textarea/i.test(document.activeElement.tagName)) return;
       e.preventDefault();
@@ -1218,14 +1357,17 @@ function togglePlayback(){
   // Determine "is anything playing"
   const vid = (state.sourceType === 'video') ? state.source : null;
   const aud = state.audio.el;
-  const anyPlaying = (vid && !vid.paused) || (aud && !aud.paused);
+  const isImg = state.sourceType !== 'video';
+  const anyPlaying = (vid && !vid.paused) || (aud && !aud.paused) || (isImg && tl.playing);
   if (anyPlaying){
     if (vid && !vid.paused) vid.pause();
     if (aud && !aud.paused) aud.pause();
+    tl.playing = false;
   } else {
     if (state.audio.ctx && state.audio.ctx.state === 'suspended') state.audio.ctx.resume();
     if (vid) vid.play();
     if (aud) aud.play();
+    if (isImg && state.source){ tl.playing = true; tl.lastTick = performance.now(); }
     startLoop();
   }
   updatePlayBtn();
@@ -1289,11 +1431,11 @@ function buildZip(files){
 
 /* ====================== PNG SEQUENCE EXPORT ====================== */
 async function exportPngSequence(){
-  if (!state.source){ alert('Load a video first.'); return; }
+  if (!state.source){ alert('Load an image or video first.'); return; }
   if (state.sourceType !== 'video'){
-    // Image: just save PNG
-    $('#savePng').click();
-    return;
+    // Still image: animate through the timeline if there are keyframes, else a single PNG
+    if (!hasAnimation()){ $('#savePng').click(); return; }
+    return exportImageSequence();
   }
   const v = state.source;
   if (!isFinite(v.duration) || v.duration <= 0){ alert('Video duration unknown.'); return; }
@@ -1319,8 +1461,10 @@ async function exportPngSequence(){
       v.addEventListener('seeked', onSeek);
       v.currentTime = t;
     });
-    // Render this exact frame
+    // Render this exact frame (with keyframed values at this time)
+    applyTimeline(t);
     render();
+    updateTimelineUI();
     const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
     const buf = new Uint8Array(await blob.arrayBuffer());
     frames.push({ name: `dither_${String(i).padStart(5,'0')}.png`, data: buf });
@@ -1342,6 +1486,47 @@ async function exportPngSequence(){
   state.exporting = false;
   // Resume preview loop
   loopVideo();
+}
+
+async function exportImageSequence(){
+  const fps = +$('#seqFps').value;
+  const d = getDuration();
+  const total = Math.max(1, Math.round(d * fps));
+  const wasPlaying = tl.playing;
+  tl.playing = false; updatePlayBtn();
+  state.exporting = true;
+
+  const btn = $('#exportSeq');
+  btn.disabled = true; btn.textContent = 'Exporting…';
+  $('#seqProgress').style.display = 'block';
+  const fill = $('#seqProgressFill');
+  const text = $('#seqProgressText');
+
+  const frames = [];
+  for (let i = 0; i < total; i++){
+    tl.time = i / fps;
+    applyTimeline(tl.time);
+    render();
+    updateTimelineUI();
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    frames.push({ name: `dither_${String(i).padStart(5,'0')}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+    fill.style.width = ((i+1)/total*100) + '%';
+    text.textContent = `${i+1} / ${total}`;
+    if (i % 5 === 0) await new Promise(r => setTimeout(r, 0));
+  }
+
+  text.textContent = 'Zipping…';
+  const zip = buildZip(frames);
+  const url = URL.createObjectURL(zip);
+  const a = document.createElement('a');
+  a.href = url; a.download = `dither-seq-${fps}fps-${Date.now()}.zip`; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+
+  btn.disabled = false; btn.textContent = 'Export PNG sequence (AE-ready)';
+  text.textContent = `Done — ${total} frames`;
+  state.exporting = false;
+  tl.time = 0; renderAt();
+  if (wasPlaying){ tl.playing = true; updatePlayBtn(); startLoop(); }
 }
 
 async function resetAll(){
@@ -1440,10 +1625,578 @@ function makeValsEditable(){
   });
 }
 
+/* ====================== TIMELINE / KEYFRAMES ====================== */
+/* Every animatable slider, keyed by its element id. Values are stored in
+   slider units (e.g. 40 for "40%") and converted to state by set(). */
+const PARAMS = {
+  grid:        { label:'Resolution',      mode:'shapes', set:v=>{ state.grid = Math.max(1, Math.round(v)); } },
+  minScale:    { label:'Min size',        mode:'shapes', suffix:'%', set:v=>{ state.minScale = v/100; } },
+  maxScale:    { label:'Max size',        mode:'shapes', suffix:'%', set:v=>{ state.maxScale = v/100; } },
+  barCols:     { label:'Columns',         mode:'bars', set:v=>{ state.bars.cols = Math.max(1, Math.round(v)); } },
+  barRows:     { label:'Rows',            mode:'bars', set:v=>{ state.bars.rows = Math.max(1, Math.round(v)); } },
+  barGapX:     { label:'Gap X',           mode:'bars', suffix:'%', set:v=>{ state.bars.gapX = v/100; } },
+  barGapY:     { label:'Gap Y',           mode:'bars', suffix:'%', set:v=>{ state.bars.gapY = v/100; } },
+  barMin:      { label:'Min thickness',   mode:'bars', suffix:'%', set:v=>{ state.bars.minThick = v/100; } },
+  barMax:      { label:'Max thickness',   mode:'bars', suffix:'%', set:v=>{ state.bars.maxThick = v/100; } },
+  barFloor:    { label:'Floor',           mode:'bars', suffix:'%', set:v=>{ state.bars.floor = v/100; } },
+  barCeil:     { label:'Ceiling',         mode:'bars', suffix:'%', set:v=>{ state.bars.ceiling = v/100; } },
+  audioAmount: { label:'Audio influence', mode:'bars', suffix:'%', set:v=>{ state.audio.amount = v/100; } },
+};
+const PARAM_ORDER = Object.keys(PARAMS);
+
+const EASE_PRESETS = [
+  ['Linear',       [0,0,1,1]],
+  ['Ease',         [.25,.1,.25,1]],
+  ['Ease In',      [.42,0,1,1]],
+  ['Ease Out',     [0,0,.58,1]],
+  ['Ease In-Out',  [.42,0,.58,1]],
+  ['Sine In-Out',  [.37,0,.63,1]],
+  ['Cubic In',     [.32,0,.67,0]],
+  ['Cubic Out',    [.33,1,.68,1]],
+  ['Cubic In-Out', [.65,0,.35,1]],
+  ['Expo In',      [.7,0,.84,0]],
+  ['Expo Out',     [.16,1,.3,1]],
+  ['Expo In-Out',  [.87,0,.13,1]],
+  ['Back In',      [.36,0,.66,-.56]],
+  ['Back Out',     [.34,1.56,.64,1]],
+  ['Back In-Out',  [.68,-.6,.32,1.6]],
+  ['Hold',         'hold'],
+];
+
+const tl = {
+  duration: 5,          // seconds, for still images (videos use their own length)
+  time: 0,              // playhead for still images
+  playing: false,
+  lastTick: 0,
+  tracks: {},           // paramId -> [{id, t, v, ease}]
+  selected: new Set(),  // keyframe ids
+  nextId: 1,
+  applying: false,
+  defaultEase: [.42,0,.58,1],
+};
+
+const cloneEase = e => e === 'hold' ? 'hold' : e.slice();
+const sameEase  = (a,b) => (a==='hold' || b==='hold') ? a===b : a.every((v,i)=>Math.abs(v-b[i]) < 1e-3);
+const presetName = e => { const p = EASE_PRESETS.find(p=>sameEase(p[1], e)); return p ? p[0] : 'Custom'; };
+
+function cubicBezier(x1,y1,x2,y2){
+  const cx=3*x1, bx=3*(x2-x1)-cx, ax=1-cx-bx;
+  const cy=3*y1, by=3*(y2-y1)-cy, ay=1-cy-by;
+  const sx=t=>((ax*t+bx)*t+cx)*t, sy=t=>((ay*t+by)*t+cy)*t, dx=t=>(3*ax*t+2*bx)*t+cx;
+  return x=>{
+    if (x<=0) return 0; if (x>=1) return 1;
+    let t = x;
+    for (let i=0;i<8;i++){
+      const e = sx(t)-x;
+      if (Math.abs(e) < 1e-6 && t>=0 && t<=1) return sy(t);
+      const d = dx(t); if (Math.abs(d) < 1e-6) break;
+      t -= e/d;
+    }
+    let lo=0, hi=1; t=x;
+    for (let i=0;i<40;i++){ const v=sx(t); if (Math.abs(v-x)<1e-7) break; if (v<x) lo=t; else hi=t; t=(lo+hi)/2; }
+    return sy(t);
+  };
+}
+const easeValue = (e,p) => e==='hold' ? 0 : cubicBezier(e[0],e[1],e[2],e[3])(p);
+
+function valueAt(keys, T){
+  if (!keys || !keys.length) return null;
+  if (T <= keys[0].t) return keys[0].v;
+  const last = keys[keys.length-1];
+  if (T >= last.t) return last.v;
+  for (let i=0;i<keys.length-1;i++){
+    const a=keys[i], b=keys[i+1];
+    if (T>=a.t && T<b.t){
+      const span = b.t - a.t;
+      const p = span > 0 ? (T-a.t)/span : 1;
+      return a.v + (b.v - a.v) * easeValue(a.ease, p);
+    }
+  }
+  return last.v;
+}
+
+const fpsNow = () => +$('#seqFps').value || 30;
+const snapT  = t => Math.round(t * fpsNow()) / fpsNow();
+function getDuration(){
+  const v = state.sourceType==='video' ? state.source : null;
+  if (v && isFinite(v.duration) && v.duration > 0) return v.duration;
+  return tl.duration;
+}
+function getTime(){
+  if (state.sourceType==='video' && state.source) return state.source.currentTime || 0;
+  return tl.time;
+}
+const animatedIds  = () => PARAM_ORDER.filter(id => tl.tracks[id] && tl.tracks[id].length);
+const hasAnimation = () => animatedIds().length > 0;
+const sliderOf = id => document.getElementById(id);
+function currentValue(id){
+  const k = tl.tracks[id];
+  return (k && k.length) ? valueAt(k, getTime()) : +sliderOf(id).value;
+}
+function fmtTC(s){
+  if (!isFinite(s)) s = 0;
+  const m = Math.floor(s/60), r = s - m*60;
+  return `${m}:${r.toFixed(2).padStart(5,'0')}`;
+}
+
+/* Push an interpolated value into state + the visible controls (no events) */
+function syncControl(id, v){
+  const s = sliderOf(id); s.value = v;
+  const shown = Math.round(v);
+  const num = s.closest('.row')?.querySelector('.val-edit input');
+  if (num && document.activeElement !== num) num.value = shown;
+  const span = document.getElementById(id + 'Val');
+  if (span) span.textContent = shown + (PARAMS[id].suffix || '');
+}
+function applyTimeline(T){
+  tl.applying = true;
+  for (const id of animatedIds()){
+    const s = sliderOf(id);
+    let v = valueAt(tl.tracks[id], T);
+    v = Math.max(+s.min, Math.min(+s.max, v));
+    PARAMS[id].set(v);
+    syncControl(id, v);
+  }
+  tl.applying = false;
+}
+function renderAt(){ applyTimeline(getTime()); render(); updateTimelineUI(); }
+
+/* ---------- keyframe editing ---------- */
+const sortTrack = id => tl.tracks[id].sort((a,b)=>a.t-b.t);
+function keyAt(id, T){
+  const k = tl.tracks[id]; if (!k) return null;
+  const tol = 0.5/fpsNow() + 1e-6;
+  return k.find(x => Math.abs(x.t - T) <= tol) || null;
+}
+function addKey(id, t, v, ease){
+  const key = { id: tl.nextId++, t: Math.max(0, t), v, ease: cloneEase(ease || tl.defaultEase) };
+  (tl.tracks[id] ||= []).push(key);
+  sortTrack(id);
+  return key;
+}
+function toggleKey(id){
+  const T = getTime(); const k = keyAt(id, T);
+  if (k){
+    tl.tracks[id] = tl.tracks[id].filter(x => x !== k);
+    tl.selected.delete(k.id);
+    if (!tl.tracks[id].length) delete tl.tracks[id];
+  } else {
+    addKey(id, snapT(T), currentValue(id));
+  }
+  keysChanged();
+}
+/* User moved a slider of an already-animated property → key it at the playhead */
+function autoKey(id){
+  if (tl.applying || !tl.tracks[id] || !tl.tracks[id].length) return;
+  const v = +sliderOf(id).value; const T = getTime();
+  const k = keyAt(id, T);
+  if (k) k.v = v; else addKey(id, snapT(T), v);
+  keysChanged();
+}
+function allKeys(){ const out=[]; for (const id of animatedIds()) for (const k of tl.tracks[id]) out.push([id,k]); return out; }
+const selectedKeys = () => allKeys().filter(([,k]) => tl.selected.has(k.id));
+function deleteSelected(){
+  if (!tl.selected.size) return;
+  for (const id of Object.keys(tl.tracks)){
+    tl.tracks[id] = tl.tracks[id].filter(k => !tl.selected.has(k.id));
+    if (!tl.tracks[id].length) delete tl.tracks[id];
+  }
+  tl.selected.clear();
+  keysChanged();
+}
+function keysChanged(){ rebuildTracks(); renderAt(); updateInspector(); saveLocal(); }
+
+/* ---------- playhead ---------- */
+function setTime(t){
+  const d = getDuration();
+  t = Math.max(0, Math.min(d, t));
+  if (state.sourceType==='video' && state.source){
+    state.source.currentTime = Math.min(t, Math.max(0, d - 0.0001)); // 'seeked' renders the frame
+    applyTimeline(t); updateTimelineUI();
+  } else {
+    tl.time = t; renderAt();
+  }
+}
+function pauseAll(){
+  const v = state.sourceType==='video' ? state.source : null;
+  if (v && !v.paused) v.pause();
+  tl.playing = false;
+  updatePlayBtn();
+}
+
+/* ---------- timeline drawing ---------- */
+const laneLeft = f => `calc(8px + ${f} * (100% - 16px))`;
+function rebuildTracks(){
+  const host = $('#tlTrackRows'); host.innerHTML = '';
+  const ids = animatedIds();
+  if (!ids.length){
+    host.innerHTML = `<div class="tl-empty">No keyframes yet. Click the <span class="kf-inline"></span> next to a slider (Columns, Rows, Gap, Resolution…) to drop a keyframe at the playhead. Then move the playhead and change the slider — new keyframes are added automatically.</div>`;
+  }
+  for (const id of ids){
+    const p = PARAMS[id];
+    const row = document.createElement('div');
+    row.className = 'tl-row' + (p.mode !== state.mode ? ' other-mode' : '');
+    row.dataset.param = id;
+    row.innerHTML = `<div class="tl-label">
+        <span class="tl-name" title="${p.label} (${p.mode})">${p.label}<em>${p.mode}</em></span>
+        <span class="tl-v"></span>
+        <span class="tl-nav">
+          <button data-act="prev" title="Previous keyframe">‹</button>
+          <button data-act="toggle" class="kf-btn animated" title="Add/remove keyframe at playhead"></button>
+          <button data-act="next" title="Next keyframe">›</button>
+          <button data-act="clear" title="Remove all ${p.label} keyframes">×</button>
+        </span>
+      </div><div class="tl-lane"></div>`;
+    host.appendChild(row);
+    drawLane(id, row.querySelector('.tl-lane'));
+  }
+  updateTimelineUI();
+}
+function drawLane(id, lane){
+  lane = lane || document.querySelector(`.tl-row[data-param="${id}"] .tl-lane`);
+  if (!lane) return;
+  const d = getDuration() || 1;
+  const keys = tl.tracks[id] || [];
+  let html = '';
+  for (let i=0;i<keys.length-1;i++){
+    const a = Math.min(1, keys[i].t/d), b = Math.min(1, keys[i+1].t/d);
+    html += `<div class="tl-seg${keys[i].ease==='hold'?' hold':''}" style="left:${laneLeft(a)};width:calc(${b-a} * (100% - 16px))"></div>`;
+  }
+  for (const k of keys){
+    const f = k.t/d; if (f > 1.0001) continue;
+    const cls = k.ease==='hold' ? 'hold' : (sameEase(k.ease,[0,0,1,1]) ? '' : 'eased');
+    html += `<div class="tl-key ${cls}${tl.selected.has(k.id)?' sel':''}" data-kid="${k.id}" style="left:${laneLeft(f)}" title="${fmtTC(k.t)} · ${Math.round(k.v)}${PARAMS[id].suffix||''} · ${presetName(k.ease)}"></div>`;
+  }
+  lane.innerHTML = html;
+}
+const refreshLanes = () => animatedIds().forEach(id => drawLane(id));
+
+function buildRuler(){
+  const r = $('#tlRuler');
+  const w = r.clientWidth - 16, d = getDuration();
+  if (w <= 0 || d <= 0) return;
+  const steps = [0.1,0.2,0.25,0.5,1,2,5,10,15,30,60,120,300];
+  const step = steps.find(s => s/d*w >= 60) || 300;
+  const minor = step/2;
+  let html = '';
+  for (let i=0; i*minor <= d + 1e-6; i++){
+    const t = i*minor, major = i % 2 === 0;
+    html += `<div class="tl-tick${major?' major':''}" style="left:${laneLeft(t/d)}">${major?`<span>${+t.toFixed(2)}s</span>`:''}</div>`;
+  }
+  r.innerHTML = html;
+}
+
+function updateTimelineUI(){
+  const T = getTime(), d = getDuration();
+  const f = d > 0 ? Math.min(1, T/d) : 0;
+  $('#tlPlayhead').style.left = `calc(var(--tl-label) + 8px + ${f} * (100% - var(--tl-label) - 16px))`;
+  $('#tlTime').textContent = fmtTC(T);
+  $('#tlDur').textContent = fmtTC(d);
+  document.querySelectorAll('.tl-row[data-param]').forEach(row=>{
+    const id = row.dataset.param;
+    row.querySelector('.tl-v').textContent = Math.round(valueAt(tl.tracks[id], T)) + (PARAMS[id].suffix || '');
+    row.querySelector('[data-act=toggle]').classList.toggle('on-key', !!keyAt(id, T));
+  });
+  document.querySelectorAll('.panel .kf-btn').forEach(b=>{
+    const id = b.dataset.param;
+    const anim = !!(tl.tracks[id] && tl.tracks[id].length);
+    b.classList.toggle('animated', anim);
+    b.classList.toggle('on-key', anim && !!keyAt(id, T));
+  });
+}
+
+function onSourceChanged(){
+  const isVid = state.sourceType === 'video';
+  const inp = $('#tlDurInput');
+  inp.disabled = isVid;
+  inp.value = isVid ? (+getDuration().toFixed(2)) : tl.duration;
+  buildRuler(); refreshLanes(); updateTimelineUI(); updatePlayBtn();
+}
+
+/* ---------- easing inspector ---------- */
+const EC = { W:120, H:120, pad:14, ymin:-0.45, ymax:1.45 };
+const ecX = x => EC.pad + x*(EC.W - 2*EC.pad);
+const ecY = y => EC.pad + (EC.ymax - y)/(EC.ymax - EC.ymin)*(EC.H - 2*EC.pad);
+function inspEase(){ const s = selectedKeys(); return s.length ? s[0][1].ease : tl.defaultEase; }
+function drawEaseCurve(e){
+  const c = $('#easeCanvas'); const dpr = window.devicePixelRatio || 1;
+  if (c.width !== EC.W*dpr){ c.width = EC.W*dpr; c.height = EC.H*dpr; }
+  const g = c.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,EC.W,EC.H);
+  g.strokeStyle = '#2e2e33'; g.lineWidth = 1;
+  g.strokeRect(ecX(0)+.5, ecY(1)+.5, ecX(1)-ecX(0), ecY(0)-ecY(1));
+  g.setLineDash([2,3]); g.beginPath(); g.moveTo(ecX(0),ecY(0)); g.lineTo(ecX(1),ecY(1)); g.stroke(); g.setLineDash([]);
+  if (e === 'hold'){
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath();
+    g.moveTo(ecX(0),ecY(0)); g.lineTo(ecX(1),ecY(0)); g.lineTo(ecX(1),ecY(1)); g.stroke();
+    return;
+  }
+  g.strokeStyle = '#69d2e7'; g.lineWidth = 1; g.beginPath();
+  g.moveTo(ecX(0),ecY(0)); g.lineTo(ecX(e[0]),ecY(e[1]));
+  g.moveTo(ecX(1),ecY(1)); g.lineTo(ecX(e[2]),ecY(e[3])); g.stroke();
+  g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath();
+  g.moveTo(ecX(0),ecY(0)); g.bezierCurveTo(ecX(e[0]),ecY(e[1]),ecX(e[2]),ecY(e[3]),ecX(1),ecY(1)); g.stroke();
+  for (const [x,y] of [[e[0],e[1]],[e[2],e[3]]]){
+    g.fillStyle = '#E84142'; g.beginPath(); g.arc(ecX(x),ecY(y),4.5,0,Math.PI*2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+  }
+}
+function updateInspector(){
+  const s = selectedKeys();
+  $('#inspTitle').textContent = !s.length ? 'Default easing'
+    : s.length === 1 ? `Key · ${PARAMS[s[0][0]].label} @ ${fmtTC(s[0][1].t)}` : `${s.length} keyframes`;
+  const e = inspEase();
+  const name = presetName(e);
+  $('#easeSelect').querySelector('option[value=Custom]').hidden = name !== 'Custom';
+  $('#easeSelect').value = name;
+  $('#easeCode').textContent = e === 'hold' ? 'hold (jump at next key)' : `cubic-bezier(${e.map(n=>+n.toFixed(2)).join(', ')})`;
+  const kv = $('#inspKV');
+  if (s.length === 1){
+    kv.style.display = 'flex';
+    const k = s[0][1];
+    if (document.activeElement !== $('#inspT')) $('#inspT').value = +k.t.toFixed(3);
+    if (document.activeElement !== $('#inspV')) $('#inspV').value = +k.v.toFixed(2);
+  } else kv.style.display = 'none';
+  $('#inspDel').style.display = s.length ? '' : 'none';
+  $('#inspDel').textContent = s.length > 1 ? `Delete ${s.length} keyframes` : 'Delete keyframe';
+  $('#inspHint').style.display = s.length ? 'none' : '';
+  drawEaseCurve(e);
+}
+function setEase(e){
+  const s = selectedKeys();
+  if (s.length) for (const [,k] of s) k.ease = cloneEase(e);
+  else tl.defaultEase = cloneEase(e);
+  refreshLanes(); updateInspector(); renderAt(); saveLocal();
+}
+
+/* ---------- save / load ---------- */
+function serialize(){
+  return {
+    app: 'shape-dither-timeline', version: 1,
+    duration: tl.duration, defaultEase: tl.defaultEase,
+    tracks: Object.fromEntries(animatedIds().map(id => [id, tl.tracks[id].map(k => ({ t:+k.t.toFixed(4), v:k.v, ease:k.ease }))])),
+  };
+}
+function cleanEase(e){
+  if (e === 'hold') return 'hold';
+  if (Array.isArray(e) && e.length === 4 && e.every(n => isFinite(+n))) return e.map(Number);
+  return [0,0,1,1];
+}
+function deserialize(o){
+  if (!o || typeof o !== 'object' || !o.tracks) throw new Error('Not a keyframes file');
+  tl.tracks = {}; tl.selected.clear();
+  for (const id of Object.keys(o.tracks)){
+    if (!PARAMS[id] || !Array.isArray(o.tracks[id])) continue;
+    for (const k of o.tracks[id]){
+      if (!isFinite(+k.t) || !isFinite(+k.v)) continue;
+      addKey(id, +k.t, +k.v, cleanEase(k.ease));
+    }
+  }
+  if (isFinite(+o.duration) && +o.duration > 0) tl.duration = Math.min(600, +o.duration);
+  if (o.defaultEase) tl.defaultEase = cleanEase(o.defaultEase);
+  if (state.sourceType !== 'video') $('#tlDurInput').value = tl.duration;
+  buildRuler(); keysChanged();
+}
+const LS_KEY = 'shapeDither.timeline.v1';
+function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify(serialize())); } catch(e){} }
+
+/* ---------- wiring ---------- */
+function laneFrac(clientX, el){
+  const r = el.getBoundingClientRect();
+  return Math.max(0, Math.min(1, (clientX - r.left - 8) / Math.max(1, r.width - 16)));
+}
+function dragWith(onMove, onUp){
+  const mv = ev => onMove(ev);
+  const up = ev => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); onUp && onUp(ev); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}
+function startScrub(e, el){
+  e.preventDefault();
+  if (!e.shiftKey && tl.selected.size){ tl.selected.clear(); refreshLanes(); updateInspector(); }
+  pauseAll();
+  const go = ev => setTime(snapT(laneFrac(ev.clientX, el) * getDuration()));
+  go(e);
+  dragWith(go);
+}
+function startKeyDrag(e, keyEl){
+  e.preventDefault();
+  const kid = +keyEl.dataset.kid;
+  const lane = keyEl.closest('.tl-lane');
+  const wasSel = tl.selected.has(kid);
+  if (e.shiftKey){ wasSel ? tl.selected.delete(kid) : tl.selected.add(kid); }
+  else if (!wasSel){ tl.selected.clear(); tl.selected.add(kid); }
+  refreshLanes(); updateInspector();
+
+  const sel = selectedKeys();
+  const orig = new Map(sel.map(([,k]) => [k.id, k.t]));
+  const w = Math.max(1, lane.getBoundingClientRect().width - 16);
+  const d = getDuration();
+  const x0 = e.clientX; let moved = false;
+  dragWith(ev=>{
+    const dx = ev.clientX - x0;
+    if (!moved && Math.abs(dx) < 3) return;
+    moved = true;
+    const dt = dx / w * d;
+    for (const [,k] of sel) k.t = Math.max(0, Math.min(d, snapT(orig.get(k.id) + dt)));
+    for (const id of new Set(sel.map(s=>s[0]))){ sortTrack(id); drawLane(id); }
+    renderAt(); updateInspector();
+  }, ()=>{
+    if (moved){ saveLocal(); return; }
+    if (e.shiftKey) return;
+    // Plain click: select just this key and jump the playhead to it
+    tl.selected.clear(); tl.selected.add(kid);
+    const k = allKeys().find(([,k]) => k.id === kid);
+    pauseAll();
+    if (k) setTime(k[1].t);
+    refreshLanes(); updateInspector();
+  });
+}
+
+function wireTimeline(){
+  // Keyframe diamond next to every animatable slider in the panel
+  for (const id of PARAM_ORDER){
+    const s = sliderOf(id); if (!s) continue;
+    const row = s.closest('.row');
+    const b = document.createElement('button');
+    b.className = 'kf-btn'; b.dataset.param = id;
+    b.title = `Keyframe ${PARAMS[id].label} at the playhead`;
+    row.insertBefore(b, row.querySelector('label'));
+    b.addEventListener('click', ()=>toggleKey(id));
+    s.addEventListener('input', ()=>autoKey(id));
+  }
+
+  // Easing presets
+  const sel = $('#easeSelect');
+  sel.innerHTML = EASE_PRESETS.map(([n]) => `<option value="${n}">${n}</option>`).join('') + `<option value="Custom" hidden>Custom</option>`;
+  sel.addEventListener('change', ()=>{
+    const p = EASE_PRESETS.find(p => p[0] === sel.value);
+    if (p) setEase(p[1]);
+  });
+
+  // Bezier handle editing
+  const ec = $('#easeCanvas');
+  ec.addEventListener('pointerdown', e=>{
+    e.preventDefault();
+    let ease = inspEase();
+    ease = ease === 'hold' ? [0,0,1,1] : ease.slice();
+    const r = ec.getBoundingClientRect();
+    const pt = ev => [(ev.clientX - r.left) * EC.W / r.width, (ev.clientY - r.top) * EC.H / r.height];
+    const [px,py] = pt(e);
+    const d1 = Math.hypot(px-ecX(ease[0]), py-ecY(ease[1])), d2 = Math.hypot(px-ecX(ease[2]), py-ecY(ease[3]));
+    const h = d1 <= d2 ? 0 : 2;
+    const mv = ev=>{
+      const [x,y] = pt(ev);
+      ease[h]   = +Math.max(0, Math.min(1, (x - EC.pad)/(EC.W - 2*EC.pad))).toFixed(3);
+      ease[h+1] = +Math.max(-1, Math.min(2, EC.ymax - (y - EC.pad)/(EC.H - 2*EC.pad)*(EC.ymax - EC.ymin))).toFixed(3);
+      setEase(ease);
+    };
+    mv(e);
+    dragWith(mv);
+  });
+
+  // Single-key time/value fields
+  $('#inspT').addEventListener('change', ()=>{
+    const s = selectedKeys(); if (s.length !== 1) return;
+    const [id,k] = s[0];
+    const t = parseFloat($('#inspT').value); if (!isFinite(t)) return;
+    k.t = Math.max(0, Math.min(getDuration(), snapT(t))); sortTrack(id); keysChanged();
+  });
+  $('#inspV').addEventListener('change', ()=>{
+    const s = selectedKeys(); if (s.length !== 1) return;
+    const [id,k] = s[0]; const sl = sliderOf(id);
+    const v = parseFloat($('#inspV').value); if (!isFinite(v)) return;
+    k.v = Math.max(+sl.min, Math.min(+sl.max, v)); keysChanged();
+  });
+  $('#inspDel').addEventListener('click', deleteSelected);
+
+  // Lanes: scrub / select / drag
+  const rows = $('#tlRows');
+  rows.addEventListener('pointerdown', e=>{
+    if (e.button !== 0 || e.target.closest('.tl-nav')) return;
+    const keyEl = e.target.closest('.tl-key');
+    if (keyEl) return startKeyDrag(e, keyEl);
+    const lane = e.target.closest('.tl-lane, .tl-ruler');
+    if (lane) startScrub(e, lane);
+  });
+  rows.addEventListener('click', e=>{
+    const b = e.target.closest('.tl-nav button'); if (!b) return;
+    const id = b.closest('.tl-row').dataset.param, act = b.dataset.act;
+    if (act === 'toggle') return toggleKey(id);
+    if (act === 'clear'){
+      (tl.tracks[id]||[]).forEach(k => tl.selected.delete(k.id));
+      delete tl.tracks[id]; return keysChanged();
+    }
+    const T = getTime(), tol = 0.5/fpsNow(), keys = tl.tracks[id] || [];
+    const k = act === 'prev' ? [...keys].reverse().find(k => k.t < T - tol) : keys.find(k => k.t > T + tol);
+    if (k){ pauseAll(); setTime(k.t); }
+  });
+
+  // Transport
+  $('#tlPlay').addEventListener('click', togglePlayback);
+  $('#tlStart').addEventListener('click', ()=>setTime(0));
+  $('#tlDurInput').addEventListener('change', e=>{
+    let v = parseFloat(e.target.value);
+    if (!isFinite(v) || v <= 0) v = tl.duration;
+    tl.duration = Math.max(0.1, Math.min(600, v));
+    e.target.value = tl.duration;
+    if (tl.time > tl.duration) tl.time = tl.duration;
+    buildRuler(); refreshLanes(); renderAt(); saveLocal();
+  });
+  $('#seqFps').addEventListener('input', ()=>updateTimelineUI());
+
+  // Save / load / clear
+  $('#tlSave').addEventListener('click', ()=>{
+    const blob = new Blob([JSON.stringify(serialize(), null, 2)], { type:'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `dither-keyframes-${Date.now()}.json`; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  });
+  $('#tlLoad').addEventListener('change', async e=>{
+    const f = e.target.files[0]; if (!f) return;
+    try { deserialize(JSON.parse(await f.text())); }
+    catch(err){ alert('Could not read keyframes: ' + err.message); }
+    e.target.value = '';
+  });
+  $('#tlClear').addEventListener('click', ()=>{
+    if (!hasAnimation()) return;
+    if (!confirm('Remove all keyframes?')) return;
+    tl.tracks = {}; tl.selected.clear(); keysChanged();
+  });
+
+  // Mode switch → dim tracks for the hidden mode
+  $('#modeSeg').addEventListener('click', ()=>rebuildTracks());
+
+  // Keyboard
+  document.addEventListener('keydown', e=>{
+    const ae = document.activeElement;
+    if (ae && /input|textarea|select/i.test(ae.tagName)) return;
+    if (e.key === 'Delete' || e.key === 'Backspace'){
+      if (tl.selected.size){ e.preventDefault(); deleteSelected(); }
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+      e.preventDefault(); pauseAll();
+      const step = (e.shiftKey ? 10 : 1) / fpsNow();
+      setTime(snapT(getTime() + (e.key === 'ArrowRight' ? step : -step)));
+    } else if (e.key === 'Home'){ e.preventDefault(); setTime(0); }
+    else if (e.key === 'End'){ e.preventDefault(); setTime(getDuration()); }
+    else if (e.key === 'Escape'){ tl.selected.clear(); refreshLanes(); updateInspector(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && hasAnimation()){
+      e.preventDefault(); allKeys().forEach(([,k]) => tl.selected.add(k.id)); refreshLanes(); updateInspector();
+    }
+  });
+
+  new ResizeObserver(()=>buildRuler()).observe($('#tlRuler'));
+}
+
 (async function init(){
   wire();
   await loadDefaults();
   makeValsEditable();
+  wireTimeline();
+  try {
+    const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (saved) deserialize(saved);
+  } catch(e){ console.warn('Could not restore keyframes', e); }
+  buildRuler(); rebuildTracks(); updateInspector(); updatePlayBtn();
 })();
 </script>
 </body>
