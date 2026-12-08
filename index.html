@@ -343,6 +343,23 @@
       <span class="val" id="gridVal">64</span>
     </div>
     <div class="row">
+      <label>Grid motion</label>
+      <div class="seg gridMotionSeg">
+        <button data-gm="smooth" class="on">Smooth</button>
+        <button data-gm="split">Split</button>
+        <button data-gm="snap">Snap</button>
+      </div>
+    </div>
+    <div class="row splitOrderRow" style="display:none">
+      <label>Split order</label>
+      <div class="seg splitOrderSeg">
+        <button data-so="random" class="on">Random</button>
+        <button data-so="center">Center</button>
+        <button data-so="sweep">Sweep</button>
+      </div>
+    </div>
+    <div class="hint gridMotionHint">Smooth = the grid zooms continuously as the count animates (no jitter). Split = cells stay put and divide one at a time. Snap = classic even grid (jumps when animated).</div>
+    <div class="row">
       <label>Background</label>
       <div style="display:flex;align-items:center;gap:8px">
         <input type="color" id="bgColor" value="#000000" />
@@ -412,6 +429,23 @@
         <input type="range" id="barGapY" min="0" max="90" value="40" />
         <span class="val" id="barGapYVal">40%</span>
       </div>
+      <div class="row">
+        <label>Grid motion</label>
+        <div class="seg gridMotionSeg">
+          <button data-gm="smooth" class="on">Smooth</button>
+          <button data-gm="split">Split</button>
+          <button data-gm="snap">Snap</button>
+        </div>
+      </div>
+      <div class="row splitOrderRow" style="display:none">
+        <label>Split order</label>
+        <div class="seg splitOrderSeg">
+          <button data-so="random" class="on">Random</button>
+          <button data-so="center">Center</button>
+          <button data-so="sweep">Sweep</button>
+        </div>
+      </div>
+      <div class="hint gridMotionHint">Smooth = the grid zooms continuously as the count animates (no jitter). Split = cells stay put and divide one at a time. Snap = classic even grid (jumps when animated).</div>
     </div>
 
     <div class="section">
@@ -553,6 +587,8 @@ const state = {
   minScale: 0.20,
   maxScale: 1.00,
   scaleMode: 'midtone',
+  gridMotion: 'smooth', // 'smooth' | 'split' | 'snap'
+  splitOrder: 'random', // 'random' | 'center' | 'sweep'
   shapes: [],
   // bars mode
   bars: {
@@ -838,30 +874,115 @@ function computeOutputSize(){
   return { w: Math.round(w*sc), h: Math.round(h*sc), srcW: d.w, srcH: d.h };
 }
 
-function render(){
-  if (!state.source) return;
-  if (state.mode === 'bars') return renderBars();
-  const out = computeOutputSize(); if (!out) return;
-  canvas.width = out.w; canvas.height = out.h;
-
-  // Determine source rect (handle 1:1 crop)
+/* ====================== GRID LAYOUT ======================
+   Turns a (possibly fractional) cell count into a list of cells along one
+   axis, so animated grids don't jitter:
+   - smooth: fractional count, cells zoom continuously about the centre
+   - split:  cells stay put; going N→N+1 splits one existing cell in two
+   - snap:   classic even grid with a whole-number count (jumps when animated)
+   Each cell knows which pixels of a "fine" sampling grid it covers. */
+const RANK_CACHE = new Map();
+function hash01(n){
+  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+function splitRanks(N, order, seed){
+  const key = `${N}|${order}|${seed}`;
+  let r = RANK_CACHE.get(key); if (r) return r;
+  const idx = Array.from({length:N}, (_,i)=>i);
+  if (order === 'random') idx.sort((a,b)=>hash01(a*7919 + N*31 + seed) - hash01(b*7919 + N*31 + seed));
+  else if (order === 'center') idx.sort((a,b)=>Math.abs(a+.5-N/2) - Math.abs(b+.5-N/2) || a-b);
+  // 'sweep' keeps natural order (left→right / top→bottom)
+  r = new Int32Array(N); idx.forEach((j,i)=>{ r[j] = i; });
+  RANK_CACHE.set(key, r); return r;
+}
+function uniformAxis(C, length){
+  const size = length / C, cells = [];
+  for (let i=0;i<C;i++) cells.push({ start:i*size, size, f0:i, f1:i });
+  return { cells, fine:C, w0:0, w1:1, count:C };
+}
+function axisLayout(countF, length, seed){
+  countF = Math.max(1, countF || 1);
+  const motion = state.gridMotion;
+  if (motion === 'smooth'){
+    const size = length / countF, J = Math.ceil(countF/2) + 1, cells = [];
+    for (let j=-J; j<J; j++){
+      const start = length/2 + j*size;
+      if (start + size <= 0 || start >= length) continue;
+      cells.push({ start, size, f0:j+J, f1:j+J });
+    }
+    return { cells, fine:2*J, w0:0.5 - J/countF, w1:0.5 + J/countF, count:countF };
+  }
+  const C = Math.max(1, Math.round(countF));
+  if (motion !== 'split' || C < 2) return uniformAxis(C, length);
+  const N = 2 ** Math.floor(Math.log2(C)), extra = C - N;
+  if (!extra) return uniformAxis(N, length);
+  const rank = splitRanks(N, state.splitOrder, seed);
+  const big = length / N, small = big / 2, cells = [];
+  for (let j=0;j<N;j++){
+    if (rank[j] < extra){
+      cells.push({ start:j*big, size:small, f0:2*j, f1:2*j });
+      cells.push({ start:j*big + small, size:small, f0:2*j+1, f1:2*j+1 });
+    } else {
+      cells.push({ start:j*big, size:big, f0:2*j, f1:2*j+1 });
+    }
+  }
+  return { cells, fine:2*N, w0:0, w1:1, count:C };
+}
+/* Draw the source window the layouts cover into the sampler (fine grid).
+   Windows may extend past the image (smooth mode); clip by hand so every
+   browser behaves the same. Returns RGBA data or null. */
+function sampleGrid(LX, LY, src){
+  sampler.width = LX.fine; sampler.height = LY.fine;
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = 'high';
+  const axis = (w0, w1, s0, slen, fine)=>{
+    let a = s0 + w0*slen, b = s0 + w1*slen;
+    const span = b - a;
+    const ca = Math.max(a, s0), cb = Math.min(b, s0 + slen);
+    return { s:ca, sl:cb-ca, d:(ca-a)/span*fine, dl:(cb-ca)/span*fine };
+  };
+  const ax = axis(LX.w0, LX.w1, src.sx, src.sw, LX.fine);
+  const ay = axis(LY.w0, LY.w1, src.sy, src.sh, LY.fine);
+  if (ax.sl > 0 && ay.sl > 0) sctx.drawImage(state.source, ax.s, ay.s, ax.sl, ay.sl, ax.d, ay.d, ax.dl, ay.dl);
+  try { return sctx.getImageData(0, 0, LX.fine, LY.fine).data; }
+  catch(e){ console.warn('getImageData blocked (CORS?)', e); return null; }
+}
+/* Average luminance (0..1) of the fine pixels a cell covers */
+function cellLum(data, fineW, cx, cy){
+  let sum = 0, wsum = 0;
+  for (let y=cy.f0; y<=cy.f1; y++) for (let x=cx.f0; x<=cx.f1; x++){
+    const i = (y*fineW + x)*4, a = data[i+3];
+    if (!a) continue;
+    sum += (0.2126*data[i] + 0.7152*data[i+1] + 0.0722*data[i+2]) * a; wsum += a;
+  }
+  return wsum ? sum / wsum / 255 : 0;
+}
+function sourceRect(out){
   let sx=0, sy=0, sw=out.srcW, sh=out.srcH;
   if (state.aspect === '1:1'){
     const s = Math.min(out.srcW, out.srcH);
     sx = (out.srcW - s)/2; sy = (out.srcH - s)/2; sw = s; sh = s;
   }
+  return { sx, sy, sw, sh };
+}
+const fmtCount = n => { const r = Math.round(n*10)/10; return Number.isInteger(r) ? r : r.toFixed(1); };
 
-  // Grid
-  const cols = state.grid;
-  const rows = Math.max(1, Math.round(cols * (out.h / out.w)));
-  sampler.width = cols; sampler.height = rows;
-  sctx.imageSmoothingEnabled = true;
-  sctx.imageSmoothingQuality = 'high';
-  sctx.drawImage(state.source, sx, sy, sw, sh, 0, 0, cols, rows);
+function render(){
+  if (!state.source) return;
+  if (state.mode === 'bars') return renderBars();
+  const out = computeOutputSize(); if (!out) return;
+  canvas.width = out.w; canvas.height = out.h;
+  const src = sourceRect(out);
 
-  let data;
-  try { data = sctx.getImageData(0, 0, cols, rows).data; }
-  catch(e){ console.warn('getImageData blocked (CORS?)', e); return; }
+  // Grid: rows follow the aspect ratio so cells stay square
+  const colsF = Math.max(1, state.grid);
+  const rowsF = state.gridMotion === 'smooth' ? colsF * out.h / out.w : Math.max(1, Math.round(colsF * out.h / out.w));
+  const LX = axisLayout(colsF, out.w, 1);
+  const LY = axisLayout(rowsF, out.h, 2);
+  const data = sampleGrid(LX, LY, src);
+  if (!data) return;
 
   // Background
   ctx.clearRect(0,0,out.w,out.h);
@@ -872,22 +993,18 @@ function render(){
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  const cellW = out.w / cols;
-  const cellH = out.h / rows;
-  const cellSize = Math.min(cellW, cellH);
   const minS = state.minScale;
   const maxS = state.maxScale;
 
-  $('#resBadge').textContent = `${cols} × ${rows}`;
+  $('#resBadge').textContent = `${fmtCount(LX.count)} × ${fmtCount(LY.count)}`;
   const ops = [];
   state.lastFrame = { mode:'shapes', w:out.w, h:out.h, bg: state.bgTransparent ? null : state.bg, ops };
 
-  for (let y=0; y<rows; y++){
-    for (let x=0; x<cols; x++){
-      const idx = (y*cols + x)*4;
-      const r = data[idx], g = data[idx+1], b = data[idx+2];
+  for (const cyl of LY.cells){
+    for (const cxl of LX.cells){
+      const cellSize = Math.min(cxl.size, cyl.size);
       // perceptual luminance
-      let L = (0.2126*r + 0.7152*g + 0.0722*b) / 255;
+      let L = cellLum(data, LX.fine, cxl, cyl);
       if (state.invert) L = 1 - L;
 
       // Bucket index 0..6
@@ -911,8 +1028,8 @@ function render(){
       const size = cellSize * scale;
       if (size < 0.5) continue;
 
-      const cx = x * cellW + cellW/2;
-      const cy = y * cellH + cellH/2;
+      const cx = cxl.start + cxl.size/2;
+      const cy = cyl.start + cyl.size/2;
       ctx.drawImage(shape.img, cx - size/2, cy - size/2, size, size);
       ops.push([bucket, cx - size/2, cy - size/2, size]);
     }
@@ -923,23 +1040,12 @@ function render(){
 function renderBars(){
   const out = computeOutputSize(); if (!out) return;
   canvas.width = out.w; canvas.height = out.h;
+  const src = sourceRect(out);
 
-  let sx=0, sy=0, sw=out.srcW, sh=out.srcH;
-  if (state.aspect === '1:1'){
-    const s = Math.min(out.srcW, out.srcH);
-    sx = (out.srcW - s)/2; sy = (out.srcH - s)/2; sw = s; sh = s;
-  }
-
-  const cols = state.bars.cols;
-  const rows = state.bars.rows;
-  sampler.width = cols; sampler.height = rows;
-  sctx.imageSmoothingEnabled = true;
-  sctx.imageSmoothingQuality = 'high';
-  sctx.drawImage(state.source, sx, sy, sw, sh, 0, 0, cols, rows);
-
-  let data;
-  try { data = sctx.getImageData(0, 0, cols, rows).data; }
-  catch(e){ console.warn('getImageData blocked (CORS?)', e); return; }
+  const LX = axisLayout(state.bars.cols, out.w, 3);
+  const LY = axisLayout(state.bars.rows, out.h, 4);
+  const data = sampleGrid(LX, LY, src);
+  if (!data) return;
 
   // Background
   ctx.clearRect(0,0,out.w,out.h);
@@ -948,12 +1054,6 @@ function renderBars(){
     ctx.fillRect(0,0,out.w,out.h);
   }
 
-  const cellW = out.w / cols;
-  const cellH = out.h / rows;
-  const gapXpx = state.bars.gapX * cellW;
-  const gapYpx = state.bars.gapY * cellH;
-  const innerW = Math.max(0, cellW - gapXpx);
-  const innerH = Math.max(0, cellH - gapYpx);
   const minT = state.bars.minThick;
   const maxT = state.bars.maxThick;
   const horiz = state.bars.direction === 'horizontal';
@@ -976,13 +1076,13 @@ function renderBars(){
   const ops = [];
   state.lastFrame = { mode:'bars', w:out.w, h:out.h, bg: state.bars.bgTransparent ? null : state.bars.bg, fg: state.bars.fg, ops };
 
-  $('#resBadge').textContent = `${cols} × ${rows}`;
+  $('#resBadge').textContent = `${fmtCount(LX.count)} × ${fmtCount(LY.count)}`;
 
-  for (let y=0; y<rows; y++){
-    for (let x=0; x<cols; x++){
-      const idx = (y*cols + x)*4;
-      const r = data[idx], g = data[idx+1], b = data[idx+2];
-      let L = (0.2126*r + 0.7152*g + 0.0722*b) / 255;
+  for (const cyl of LY.cells){
+    const innerH = Math.max(0, cyl.size * (1 - state.bars.gapY));
+    for (const cxl of LX.cells){
+      const innerW = Math.max(0, cxl.size * (1 - state.bars.gapX));
+      let L = cellLum(data, LX.fine, cxl, cyl);
       if (state.bars.invert) L = 1 - L;
 
       // Floor cutoff — skip cells whose source luminance is below the floor.
@@ -998,15 +1098,16 @@ function renderBars(){
       if (state.audio.mode === 'amplitude'){
         boost = audioAmp * state.audio.amount;
       } else if (state.audio.mode === 'spectrum' && state.audio.freq){
-        const bin = Math.min(state.audio.freq.length - 1, Math.floor((x/cols) * state.audio.freq.length));
+        const fx = Math.max(0, Math.min(0.9999, cxl.start / out.w));
+        const bin = Math.min(state.audio.freq.length - 1, Math.floor(fx * state.audio.freq.length));
         boost = (state.audio.freq[bin] / 255) * state.audio.amount;
       }
 
       const t = Math.max(0, Math.min(1, Ln + boost));
       const thick = minT + (maxT - minT) * t;
 
-      const cx = x * cellW + cellW/2;
-      const cy = y * cellH + cellH/2;
+      const cx = cxl.start + cxl.size/2;
+      const cy = cyl.start + cyl.size/2;
       let w, h;
       if (horiz){ w = innerW; h = innerH * thick; }
       else      { w = innerW * thick; h = innerH; }
@@ -1629,11 +1730,11 @@ function makeValsEditable(){
 /* Every animatable slider, keyed by its element id. Values are stored in
    slider units (e.g. 40 for "40%") and converted to state by set(). */
 const PARAMS = {
-  grid:        { label:'Resolution',      mode:'shapes', set:v=>{ state.grid = Math.max(1, Math.round(v)); } },
+  grid:        { label:'Resolution',      mode:'shapes', set:v=>{ state.grid = Math.max(1, v); } },
   minScale:    { label:'Min size',        mode:'shapes', suffix:'%', set:v=>{ state.minScale = v/100; } },
   maxScale:    { label:'Max size',        mode:'shapes', suffix:'%', set:v=>{ state.maxScale = v/100; } },
-  barCols:     { label:'Columns',         mode:'bars', set:v=>{ state.bars.cols = Math.max(1, Math.round(v)); } },
-  barRows:     { label:'Rows',            mode:'bars', set:v=>{ state.bars.rows = Math.max(1, Math.round(v)); } },
+  barCols:     { label:'Columns',         mode:'bars', set:v=>{ state.bars.cols = Math.max(1, v); } },
+  barRows:     { label:'Rows',            mode:'bars', set:v=>{ state.bars.rows = Math.max(1, v); } },
   barGapX:     { label:'Gap X',           mode:'bars', suffix:'%', set:v=>{ state.bars.gapX = v/100; } },
   barGapY:     { label:'Gap Y',           mode:'bars', suffix:'%', set:v=>{ state.bars.gapY = v/100; } },
   barMin:      { label:'Min thickness',   mode:'bars', suffix:'%', set:v=>{ state.bars.minThick = v/100; } },
@@ -1974,6 +2075,7 @@ function serialize(){
   return {
     app: 'shape-dither-timeline', version: 1,
     duration: tl.duration, defaultEase: tl.defaultEase,
+    gridMotion: state.gridMotion, splitOrder: state.splitOrder,
     tracks: Object.fromEntries(animatedIds().map(id => [id, tl.tracks[id].map(k => ({ t:+k.t.toFixed(4), v:k.v, ease:k.ease }))])),
   };
 }
@@ -1994,6 +2096,9 @@ function deserialize(o){
   }
   if (isFinite(+o.duration) && +o.duration > 0) tl.duration = Math.min(600, +o.duration);
   if (o.defaultEase) tl.defaultEase = cleanEase(o.defaultEase);
+  if (['smooth','split','snap'].includes(o.gridMotion)) state.gridMotion = o.gridMotion;
+  if (['random','center','sweep'].includes(o.splitOrder)) state.splitOrder = o.splitOrder;
+  syncGridMotionUI();
   if (state.sourceType !== 'video') $('#tlDurInput').value = tl.duration;
   buildRuler(); keysChanged();
 }
@@ -2050,6 +2155,12 @@ function startKeyDrag(e, keyEl){
     if (k) setTime(k[1].t);
     refreshLanes(); updateInspector();
   });
+}
+
+function syncGridMotionUI(){
+  document.querySelectorAll('.gridMotionSeg button').forEach(b=>b.classList.toggle('on', b.dataset.gm === state.gridMotion));
+  document.querySelectorAll('.splitOrderSeg button').forEach(b=>b.classList.toggle('on', b.dataset.so === state.splitOrder));
+  document.querySelectorAll('.splitOrderRow').forEach(r=>{ r.style.display = state.gridMotion === 'split' ? '' : 'none'; });
 }
 
 function wireTimeline(){
@@ -2163,6 +2274,16 @@ function wireTimeline(){
     tl.tracks = {}; tl.selected.clear(); keysChanged();
   });
 
+  // Grid motion (shared by Shapes + Bars grids)
+  document.querySelectorAll('.gridMotionSeg').forEach(seg=>seg.addEventListener('click', e=>{
+    const b = e.target.closest('button'); if (!b) return;
+    state.gridMotion = b.dataset.gm; syncGridMotionUI(); renderAt(); saveLocal();
+  }));
+  document.querySelectorAll('.splitOrderSeg').forEach(seg=>seg.addEventListener('click', e=>{
+    const b = e.target.closest('button'); if (!b) return;
+    state.splitOrder = b.dataset.so; syncGridMotionUI(); renderAt(); saveLocal();
+  }));
+
   // Mode switch → dim tracks for the hidden mode
   $('#modeSeg').addEventListener('click', ()=>rebuildTracks());
 
@@ -2196,6 +2317,7 @@ function wireTimeline(){
     const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     if (saved) deserialize(saved);
   } catch(e){ console.warn('Could not restore keyframes', e); }
+  syncGridMotionUI();
   buildRuler(); rebuildTracks(); updateInspector(); updatePlayBtn();
 })();
 </script>
