@@ -534,6 +534,16 @@
   </div><!-- /.mode-bars -->
 
   <div class="section">
+    <h2>Settings</h2>
+    <button class="btn ghost" id="saveSettings">Save settings (.json)</button>
+    <div class="file-input-wrap" style="margin-top:8px">
+      <button class="btn ghost">Load settings</button>
+      <input type="file" id="loadSettings" accept=".json,application/json" />
+    </div>
+    <div class="hint">Saves mode, every slider and colour, your custom shapes, grid motion, export FPS and all keyframes — not the image or video. You can also drop a settings .json onto the stage.</div>
+  </div>
+
+  <div class="section">
     <h2>Export</h2>
     <button class="btn ghost" id="savePng">Save PNG (current frame)</button>
     <button class="btn ghost" id="saveSvg" style="margin-top:8px">Save SVG (current frame)</button>
@@ -1271,7 +1281,9 @@ function wire(){
   ['dragenter','dragover'].forEach(ev=>stage.addEventListener(ev, e=>{e.preventDefault()}));
   stage.addEventListener('drop', e=>{
     e.preventDefault();
-    const f = e.dataTransfer.files[0]; if (f) loadFile(f);
+    const f = e.dataTransfer.files[0]; if (!f) return;
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') return loadSettingsFile(f);
+    loadFile(f);
   });
 
   // Paste (Figma frames copied as PNG land here)
@@ -2157,6 +2169,123 @@ function startKeyDrag(e, keyEl){
   });
 }
 
+/* ====================== SETTINGS SAVE / LOAD ====================== */
+const SETTING_SLIDERS = ['grid','minScale','maxScale','barCols','barRows','barGapX','barGapY','barMin','barMax','barFloor','barCeil','audioAmount','seqFps'];
+const SETTING_COLORS  = ['bgColor','barBg','barFg'];
+const SETTING_CHECKS  = ['bgTransparent','invert','barBgTransparent','barInvert'];
+const SETTING_SEGS = {   // key -> [segment container, data attribute]
+  mode:        ['#modeSeg', 'mode'],
+  aspect:      ['#aspectSeg', 'aspect'],
+  scaleMode:   ['#scaleMode', 'mode'],
+  barDirection:['#barDirSeg', 'dir'],
+  audioMode:   ['#audioModeSeg', 'mode'],
+};
+const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+
+function serializeSettings(){
+  return {
+    app: 'shape-dither-settings', version: 1, savedAt: new Date().toISOString(),
+    segments: {
+      mode: state.mode, aspect: state.aspect, scaleMode: state.scaleMode,
+      barDirection: state.bars.direction, audioMode: state.audio.mode,
+    },
+    gridMotion: state.gridMotion, splitOrder: state.splitOrder,
+    sliders: Object.fromEntries(SETTING_SLIDERS.map(id => [id, +sliderOf(id).value])),
+    colors:  Object.fromEntries(SETTING_COLORS.map(id => [id, $('#'+id).value])),
+    checks:  Object.fromEntries(SETTING_CHECKS.map(id => [id, $('#'+id).checked])),
+    shapes: state.shapes.map(s => ({ svg: s.svgText, color: s.color, alpha: s.alpha ?? 1 })),
+    timeline: serialize(),
+  };
+}
+
+async function applySettings(o){
+  if (!o || typeof o !== 'object') throw new Error('Not a settings file');
+  // A keyframes-only file (from "Save keys") is accepted too
+  if (o.tracks && !o.sliders){ deserialize(o); return 'keyframes'; }
+  if (o.app !== 'shape-dither-settings') throw new Error('Not a Shape Dither settings file');
+
+  pauseAll();
+  tl.applying = true;                       // don't auto-key while restoring sliders
+  tl.tracks = {}; tl.selected.clear();
+  try {
+    const seg = o.segments || {};
+    for (const [key, [sel, attr]] of Object.entries(SETTING_SEGS)){
+      if (typeof seg[key] !== 'string') continue;
+      const btn = [...document.querySelectorAll(`${sel} button`)].find(b => b.dataset[attr] === seg[key]);
+      if (btn) btn.click();
+    }
+    if (['smooth','split','snap'].includes(o.gridMotion)) state.gridMotion = o.gridMotion;
+    if (['random','center','sweep'].includes(o.splitOrder)) state.splitOrder = o.splitOrder;
+    syncGridMotionUI();
+    // Colours before checkboxes: picking a colour switches "Transparent" off
+    for (const id of SETTING_COLORS){
+      const v = o.colors && o.colors[id];
+      if (isHex(v)){ $('#'+id).value = v; $('#'+id).dispatchEvent(new Event('input', { bubbles:true })); }
+    }
+    for (const id of SETTING_CHECKS){
+      const v = o.checks && o.checks[id];
+      if (typeof v === 'boolean'){ $('#'+id).checked = v; $('#'+id).dispatchEvent(new Event('change', { bubbles:true })); }
+    }
+    for (const id of SETTING_SLIDERS){
+      const v = o.sliders && +o.sliders[id];
+      if (!isFinite(v)) continue;
+      const s = sliderOf(id);
+      s.value = Math.max(+s.min, Math.min(+s.max, v));
+      s.dispatchEvent(new Event('input', { bubbles:true }));
+    }
+    if (Array.isArray(o.shapes)){
+      for (let i=0; i<7 && i<o.shapes.length; i++){
+        const sh = o.shapes[i] || {};
+        const svg = typeof sh.svg === 'string' && sh.svg.includes('<svg') ? sh.svg : state.shapes[i].svgText;
+        const color = isHex(sh.color) ? sh.color : state.shapes[i].color;
+        const alpha = isFinite(+sh.alpha) ? Math.max(0, Math.min(1, +sh.alpha)) : 1;
+        await prepareShape(i, svg, color, alpha);
+        updateSlotPreview(i);
+        const cell = $('#slotColors').children[i];
+        cell.querySelector('input[type=color]').value = color;
+        cell.querySelector('input.alpha').value = Math.round(alpha*100);
+        cell.querySelector('input.alpha').style.setProperty('--swatch', color);
+      }
+    }
+  } finally {
+    tl.applying = false;
+  }
+  const transparent = state.mode === 'bars' ? state.bars.bgTransparent : state.bgTransparent;
+  document.querySelector('.frame').classList.toggle('transparent', transparent);
+  if (o.timeline && o.timeline.tracks) deserialize(o.timeline);
+  else keysChanged();
+  return 'settings';
+}
+
+async function loadSettingsFile(file){
+  try {
+    const kind = await applySettings(JSON.parse(await file.text()));
+    flashBadge(kind === 'keyframes' ? 'Keyframes loaded' : 'Settings loaded');
+  } catch(err){
+    alert('Could not load settings: ' + err.message);
+  }
+}
+function flashBadge(text){
+  const b = $('#modeLabel');
+  b.textContent = text.toUpperCase();
+  setTimeout(()=>{ b.textContent = state.mode === 'bars' ? 'BAR DITHER' : 'SHAPE DITHER'; }, 1400);
+}
+
+function wireSettings(){
+  $('#saveSettings').addEventListener('click', ()=>{
+    const blob = new Blob([JSON.stringify(serializeSettings(), null, 2)], { type:'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `dither-settings-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.json`;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  });
+  $('#loadSettings').addEventListener('change', e=>{
+    const f = e.target.files[0]; if (f) loadSettingsFile(f);
+    e.target.value = '';
+  });
+}
+
 function syncGridMotionUI(){
   document.querySelectorAll('.gridMotionSeg button').forEach(b=>b.classList.toggle('on', b.dataset.gm === state.gridMotion));
   document.querySelectorAll('.splitOrderSeg button').forEach(b=>b.classList.toggle('on', b.dataset.so === state.splitOrder));
@@ -2313,6 +2442,7 @@ function wireTimeline(){
   await loadDefaults();
   makeValsEditable();
   wireTimeline();
+  wireSettings();
   try {
     const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     if (saved) deserialize(saved);
