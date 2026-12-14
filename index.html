@@ -187,6 +187,9 @@
   .kf-btn:hover::before{border-color:#fff}
   .kf-btn.animated::before{border-color:var(--accent)}
   .kf-btn.on-key::before{background:var(--accent);border-color:var(--accent)}
+  #gizmoWrap{position:absolute;overflow:hidden;z-index:2;touch-action:none}
+  #gizmoWrap canvas{position:absolute;cursor:grab}
+  #gizmoWrap canvas:active{cursor:grabbing}
   .section h3.sub{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px;font-weight:600}
   select.sel{background:#26262a;color:#fff;border:1px solid var(--line);border-radius:6px;font-size:12px;padding:5px 6px;max-width:190px}
   .row:has(> .kf-btn){gap:6px}
@@ -267,6 +270,7 @@
   <div class="frame" id="frame">
     <div class="empty" id="emptyMsg">Drop an image, video or 3D model (FBX / GLB) here<br/>or use “Upload media” →</div>
     <canvas id="out" style="display:none"></canvas>
+    <div id="gizmoWrap" style="display:none"></div>
   </div>
 </div>
 
@@ -347,6 +351,16 @@
   <div class="section mode-model" style="display:none">
     <h2>3D model</h2>
     <div class="hint" id="modelInfo" style="margin:0 0 10px">—</div>
+    <div class="row">
+      <label>Gizmo</label>
+      <div class="seg" id="gizmoSeg">
+        <button data-gz="off" class="on">Off</button>
+        <button data-gz="translate">Move</button>
+        <button data-gz="rotate">Rotate</button>
+        <button data-gz="scale">Scale</button>
+      </div>
+    </div>
+    <div class="hint" style="margin:-4px 0 10px">Shows the 3D view over the dither. Keys <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd>, <kbd>Q</kbd> = off. Drag empty space to orbit, <kbd>⇧</kbd>-drag to pan, scroll to zoom.</div>
     <div class="row" id="clipRow" style="display:none">
       <label>Animation</label>
       <select id="modelClip" class="sel"></select>
@@ -377,22 +391,41 @@
     </div>
 
     <h3 class="sub">Position</h3>
-    <div class="row"><label>X</label><input type="range" id="mPosX" min="-300" max="300" value="0" /><span class="val" id="mPosXVal">0%</span></div>
-    <div class="row"><label>Y</label><input type="range" id="mPosY" min="-300" max="300" value="0" /><span class="val" id="mPosYVal">0%</span></div>
-    <div class="row"><label>Z</label><input type="range" id="mPosZ" min="-300" max="300" value="0" /><span class="val" id="mPosZVal">0%</span></div>
+    <div class="row"><label>X</label><input type="range" id="mPosX" min="-300" max="300" step="0.1" value="0" /><span class="val" id="mPosXVal">0%</span></div>
+    <div class="row"><label>Y</label><input type="range" id="mPosY" min="-300" max="300" step="0.1" value="0" /><span class="val" id="mPosYVal">0%</span></div>
+    <div class="row"><label>Z</label><input type="range" id="mPosZ" min="-300" max="300" step="0.1" value="0" /><span class="val" id="mPosZVal">0%</span></div>
     <h3 class="sub">Rotation</h3>
-    <div class="row"><label>X</label><input type="range" id="mRotX" min="-720" max="720" value="0" /><span class="val" id="mRotXVal">0°</span></div>
-    <div class="row"><label>Y</label><input type="range" id="mRotY" min="-720" max="720" value="0" /><span class="val" id="mRotYVal">0°</span></div>
-    <div class="row"><label>Z</label><input type="range" id="mRotZ" min="-720" max="720" value="0" /><span class="val" id="mRotZVal">0°</span></div>
+    <div class="row"><label>X</label><input type="range" id="mRotX" min="-720" max="720" step="0.1" value="0" /><span class="val" id="mRotXVal">0°</span></div>
+    <div class="row"><label>Y</label><input type="range" id="mRotY" min="-720" max="720" step="0.1" value="0" /><span class="val" id="mRotYVal">0°</span></div>
+    <div class="row"><label>Z</label><input type="range" id="mRotZ" min="-720" max="720" step="0.1" value="0" /><span class="val" id="mRotZVal">0°</span></div>
     <h3 class="sub">Scale</h3>
-    <div class="row"><label>Scale</label><input type="range" id="mScale" min="1" max="500" value="100" /><span class="val" id="mScaleVal">100%</span></div>
-    <h3 class="sub">Camera &amp; light</h3>
-    <div class="row"><label>Zoom</label><input type="range" id="mZoom" min="20" max="500" value="100" /><span class="val" id="mZoomVal">100%</span></div>
+    <div class="row"><label>Scale</label><input type="range" id="mScale" min="1" max="500" step="0.1" value="100" /><span class="val" id="mScaleVal">100%</span></div>
+    <h3 class="sub">Camera</h3>
+    <div class="row">
+      <label>Camera</label>
+      <select id="camSource" class="sel"><option value="orbit">Orbit camera (keyframeable)</option></select>
+    </div>
+    <div class="row" id="camFixRow" style="display:none">
+      <label>FBX camera axis fix</label>
+      <input type="checkbox" id="camAxisFix" checked />
+    </div>
+    <div class="row"><label>Zoom</label><input type="range" id="mZoom" min="20" max="500" step="0.1" value="100" /><span class="val" id="mZoomVal">100%</span></div>
+    <div id="orbitCtrls">
+      <div class="row"><label>Orbit</label><input type="range" id="cYaw" min="-720" max="720" step="0.1" value="0" /><span class="val" id="cYawVal">0°</span></div>
+      <div class="row"><label>Tilt</label><input type="range" id="cPitch" min="-89" max="89" step="0.1" value="0" /><span class="val" id="cPitchVal">0°</span></div>
+      <div class="row"><label>Roll</label><input type="range" id="cRoll" min="-180" max="180" step="0.1" value="0" /><span class="val" id="cRollVal">0°</span></div>
+      <div class="row"><label>FOV</label><input type="range" id="cFov" min="5" max="120" step="0.1" value="35" /><span class="val" id="cFovVal">35°</span></div>
+      <div class="row"><label>Target X</label><input type="range" id="cTgtX" min="-300" max="300" step="0.1" value="0" /><span class="val" id="cTgtXVal">0%</span></div>
+      <div class="row"><label>Target Y</label><input type="range" id="cTgtY" min="-300" max="300" step="0.1" value="0" /><span class="val" id="cTgtYVal">0%</span></div>
+      <div class="row"><label>Target Z</label><input type="range" id="cTgtZ" min="-300" max="300" step="0.1" value="0" /><span class="val" id="cTgtZVal">0%</span></div>
+    </div>
+    <div class="hint" id="fileCamHint" style="display:none">Using the file's camera and its animation. Zoom acts as a lens zoom; your PSR keyframes still move the model.</div>
+    <h3 class="sub">Light</h3>
     <div class="row"><label>Key light</label><input type="range" id="mLight" min="0" max="400" value="100" /><span class="val" id="mLightVal">100%</span></div>
     <div class="row"><label>Ambient</label><input type="range" id="mAmbient" min="0" max="300" value="30" /><span class="val" id="mAmbientVal">30%</span></div>
     <div class="row"><label>Light angle</label><input type="range" id="mLightAz" min="-180" max="180" value="35" /><span class="val" id="mLightAzVal">35°</span></div>
     <div class="row"><label>Light height</label><input type="range" id="mLightEl" min="-89" max="89" value="35" /><span class="val" id="mLightElVal">35°</span></div>
-    <div class="hint">Click ◇ to keyframe any of these. The model is centred and fitted on load; position is a % of its size. <b>Clay</b> (default) renders the model plain white so the dither follows the lighting; <b>Original</b> keeps its own materials and textures.</div>
+    <div class="hint">Click ◇ to keyframe any of these, including the camera. The model is centred and fitted on load; position is a % of its size. <b>Clay</b> (default) renders the model plain white so the dither follows the lighting; <b>Original</b> keeps its own materials and textures.</div>
   </div>
 
   <!-- ============== SHAPES MODE ============== -->
@@ -1048,7 +1081,11 @@ const fmtCount = n => { const r = Math.round(n*10)/10; return Number.isInteger(r
 function render(){
   if (!state.source) return;
   if (state.sourceType === '3d') render3D(getTime());
-  if (state.mode === 'bars') return renderBars();
+  if (state.mode === 'bars') renderBars(); else renderShapes();
+  if (state.sourceType === '3d') drawGizmoOverlay();
+}
+
+function renderShapes(){
   const out = computeOutputSize(); if (!out) return;
   canvas.width = out.w; canvas.height = out.h;
   const src = sourceRect(out);
@@ -1833,6 +1870,13 @@ const PARAMS = {
   mAmbient:    { label:'Ambient',         mode:'model', suffix:'%', set:v=>{ state.model.ambient = v; } },
   mLightAz:    { label:'Light angle',     mode:'model', suffix:'°', set:v=>{ state.model.lightAz = v; } },
   mLightEl:    { label:'Light height',    mode:'model', suffix:'°', set:v=>{ state.model.lightEl = v; } },
+  cYaw:        { label:'Camera orbit',    mode:'model', suffix:'°', set:v=>{ state.model.yaw = v; } },
+  cPitch:      { label:'Camera tilt',     mode:'model', suffix:'°', set:v=>{ state.model.pitch = v; } },
+  cRoll:       { label:'Camera roll',     mode:'model', suffix:'°', set:v=>{ state.model.roll = v; } },
+  cFov:        { label:'Camera FOV',      mode:'model', suffix:'°', set:v=>{ state.model.fov = v; } },
+  cTgtX:       { label:'Camera target X', mode:'model', suffix:'%', set:v=>{ state.model.tgtX = v; } },
+  cTgtY:       { label:'Camera target Y', mode:'model', suffix:'%', set:v=>{ state.model.tgtY = v; } },
+  cTgtZ:       { label:'Camera target Z', mode:'model', suffix:'%', set:v=>{ state.model.tgtZ = v; } },
 };
 const PARAM_ORDER = Object.keys(PARAMS);
 
@@ -2259,8 +2303,12 @@ state.model = {
   posX:0, posY:0, posZ:0, rotX:0, rotY:0, rotZ:0, scale:100,
   zoom:100, light:100, ambient:30, lightAz:35, lightEl:35,
   bg:'#000000', aspect:'16:9', shading:'clay', loop:true, clip:0,
+  yaw:0, pitch:0, roll:0, fov:35, tgtX:0, tgtY:0, tgtZ:0,
+  camSource:'orbit', camAxisFix:true,
 };
-const MODEL_SLIDERS = ['mPosX','mPosY','mPosZ','mRotX','mRotY','mRotZ','mScale','mZoom','mLight','mAmbient','mLightAz','mLightEl'];
+state.gizmo = 'off';   // 'off' | 'translate' | 'rotate' | 'scale'
+const CAMERA_SLIDERS = ['cYaw','cPitch','cRoll','cFov','cTgtX','cTgtY','cTgtZ'];
+const MODEL_SLIDERS = ['mPosX','mPosY','mPosZ','mRotX','mRotY','mRotZ','mScale','mZoom','mLight','mAmbient','mLightAz','mLightEl', ...CAMERA_SLIDERS];
 const RENDER_SIZES = { '16:9':[1600,900], '1:1':[1200,1200], '9:16':[900,1600], '4:5':[1080,1350] };
 const m3 = { lib:null, renderer:null, scene:null, camera:null, wrap:null, inner:null, root:null,
              mixer:null, action:null, clips:[], key:null, amb:null, clay:null, origMats:new Map(), bgHex:null };
@@ -2274,7 +2322,8 @@ async function loadThree(){
     import('three/addons/loaders/DRACOLoader.js'),
     import('three/addons/libs/meshopt_decoder.module.js'),
   ]);
-  m3.lib = { THREE, FBXLoader, GLTFLoader, DRACOLoader, MeshoptDecoder };
+  const { TransformControls } = await import('three/addons/controls/TransformControls.js');
+  m3.lib = { THREE, FBXLoader, GLTFLoader, DRACOLoader, MeshoptDecoder, TransformControls };
   return m3.lib;
 }
 
@@ -2293,6 +2342,27 @@ function ensureScene(){
   m3.wrap = new THREE.Group();          // PSR keyframes act on this
   m3.scene.add(m3.wrap);
   m3.clay = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.55, metalness:0 });
+  m3.tmp = { m4:new THREE.Matrix4(), v1:new THREE.Vector3(), v2:new THREE.Vector3(), q1:new THREE.Quaternion(),
+             // FBX cameras look down their +X axis; three.js cameras look down -Z
+             qFix:new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), -Math.PI/2) };
+  // Placement gizmo (drawn only in the overlay view, never in the dither)
+  // Its own transparent canvas laid over the dither, so only the handles show
+  const gr = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+  gr.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  gr.setClearColor(0x000000, 0);
+  m3.gr = gr;
+  $('#gizmoWrap').appendChild(gr.domElement);
+  const tc = new m3.lib.TransformControls(m3.camera, gr.domElement);
+  tc.attach(m3.wrap);
+  tc.setSize(0.9);
+  tc.enabled = false;
+  m3.tc = tc;
+  m3.tcHelper = tc.getHelper();
+  m3.tcHelper.visible = false;
+  m3.scene.add(m3.tcHelper);
+  tc.addEventListener('change', ()=>{ if (!tc.dragging) drawGizmoOverlay(); });
+  tc.addEventListener('objectChange', onGizmoChange);
+  wireOrbitDrag(gr.domElement);
   setRenderSize();
 }
 function setRenderSize(){
@@ -2344,7 +2414,7 @@ async function loadModelFile(file){
     alert(`Could not read ${file.name}: ${e && e.message || e}`);
     return;
   }
-  installModel(root, clips, file.name);
+  installModel(root, clips, file.name, ext);
 }
 
 function disposeObject(obj){
@@ -2355,7 +2425,7 @@ function disposeObject(obj){
   });
 }
 
-function installModel(root, clips, name){
+function installModel(root, clips, name, ext){
   const { THREE } = m3.lib;
   if (m3.inner){ m3.wrap.remove(m3.inner); for (const [o,mat] of m3.origMats) o.material = mat; disposeObject(m3.inner); }
   if (m3.mixer){ m3.mixer.stopAllAction(); m3.mixer = null; m3.action = null; }
@@ -2391,6 +2461,16 @@ function installModel(root, clips, name){
   $('#loopRow').style.display = clips.length ? '' : 'none';
   $('#modelInfo').textContent = `${name} · ${meshes} mesh${meshes===1?'':'es'} · ${Math.round(tris).toLocaleString()} tris · ` +
     (clips.length ? `${clips.length} animation${clips.length===1?'':'s'}` : 'no animation');
+  // Cameras inside the file (FBX or glTF)
+  m3.isFBX = ext === 'fbx';
+  m3.fileCams = [];
+  root.traverse(o=>{ if (o.isCamera) m3.fileCams.push(o); });
+  $('#camSource').innerHTML = '<option value="orbit">Orbit camera (keyframeable)</option>' +
+    m3.fileCams.map((c,i)=>`<option value="${i}">File camera: ${escAttr(c.name || 'Camera ' + (i+1))}</option>`).join('');
+  state.model.camSource = m3.fileCams.length ? '0' : 'orbit';
+  $('#camSource').value = state.model.camSource;
+  syncCamUI();
+  if (m3.fileCams.length) $('#modelInfo').textContent += ` · ${m3.fileCams.length} camera${m3.fileCams.length===1?'':'s'}`;
   selectClip(0);
   applyShading();
 
@@ -2442,21 +2522,150 @@ function render3D(t){
     const ct = d > 0 ? (M.loop ? ((t % d) + d) % d : Math.min(Math.max(0, t), d - 1e-4)) : 0;
     m3.mixer.setTime(ct);
   }
-  // Camera: fit a sphere around the model, then zoom
-  const cam = m3.camera;
-  const vf = cam.fov * D, hf = 2 * Math.atan(Math.tan(vf/2) * cam.aspect);
-  const dist = (1.2 / Math.sin(Math.min(vf, hf) / 2)) / Math.max(0.01, M.zoom/100);
-  cam.position.set(0, 0, dist);
-  cam.near = Math.max(0.001, dist / 200); cam.far = dist * 50 + 20;
+  // Camera
+  const cam = m3.camera, T = m3.tmp;
+  m3.scene.updateMatrixWorld(true);
+  const fileCam = M.camSource !== 'orbit' ? (m3.fileCams || [])[+M.camSource] : null;
+  if (fileCam){
+    // The file's camera (follows its animation). Taken relative to our PSR wrap,
+    // so PSR keyframes move the model in front of the camera, not the camera too.
+    T.m4.copy(m3.wrap.matrixWorld).invert().multiply(fileCam.matrixWorld);
+    T.m4.decompose(T.v1, T.q1, T.v2);
+    if (M.camAxisFix && m3.isFBX) T.q1.multiply(T.qFix);
+    cam.position.copy(T.v1);
+    cam.quaternion.copy(T.q1);
+    const baseFov = fileCam.isPerspectiveCamera ? fileCam.fov : 35;
+    cam.fov = 2 * Math.atan(Math.tan(baseFov*D/2) / Math.max(0.01, M.zoom/100)) / D;   // zoom = lens zoom
+    const dist = Math.max(0.01, T.v1.length());
+    cam.near = Math.max(0.0005, dist / 500); cam.far = dist * 50 + 50;
+  } else {
+    // Orbit camera: fit a sphere around the model, then orbit / tilt / roll / zoom about the target
+    cam.fov = Math.max(1, M.fov);
+    const vf = cam.fov * D, hf = 2 * Math.atan(Math.tan(vf/2) * cam.aspect);
+    const dist = (1.2 / Math.sin(Math.min(vf, hf) / 2)) / Math.max(0.01, M.zoom/100);
+    const yaw = M.yaw * D, pitch = M.pitch * D;
+    T.v1.set(M.tgtX/100*2, M.tgtY/100*2, M.tgtZ/100*2);
+    cam.position.set(T.v1.x + Math.sin(yaw)*Math.cos(pitch)*dist, T.v1.y + Math.sin(pitch)*dist, T.v1.z + Math.cos(yaw)*Math.cos(pitch)*dist);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(T.v1);
+    cam.rotateZ(-M.roll * D);
+    cam.near = Math.max(0.001, dist / 200); cam.far = dist * 50 + 20;
+  }
   cam.updateProjectionMatrix();
-  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
   // Lights
   const az = M.lightAz * D, el = M.lightEl * D;
   m3.key.position.set(Math.sin(az)*Math.cos(el)*10, Math.sin(el)*10, Math.cos(az)*Math.cos(el)*10);
   m3.key.intensity = 3 * M.light / 100;
   m3.amb.intensity = M.ambient / 100;
   if (m3.bgHex !== M.bg){ m3.scene.background = new THREE.Color(M.bg); m3.bgHex = M.bg; }
+  if (m3.tcHelper) m3.tcHelper.visible = false;      // never in the dither source
   m3.renderer.render(m3.scene, cam);
+}
+
+/* ---------- gizmo overlay ---------- */
+function positionOverlay(){
+  const wrap = $('#gizmoWrap'), c = m3.gr.domElement, src = m3.renderer.domElement;
+  wrap.style.display = '';
+  const fr = $('#frame').getBoundingClientRect(), r = canvas.getBoundingClientRect();
+  Object.assign(wrap.style, { left:(r.left-fr.left)+'px', top:(r.top-fr.top)+'px', width:r.width+'px', height:r.height+'px' });
+  const W = src.width, H = src.height;
+  let cw = r.width, ch = r.height, ox = 0, oy = 0;
+  if (state.aspect === '1:1'){   // the dither shows the centre square of the render
+    const sq = Math.min(W, H), k = r.width / sq;
+    cw = W*k; ch = H*k; ox = -(W-sq)/2*k; oy = -(H-sq)/2*k;
+  }
+  const sz = m3.gr.getSize(m3.tmp.v2);
+  if (Math.round(sz.x) !== Math.round(cw) || Math.round(sz.y) !== Math.round(ch)) m3.gr.setSize(Math.round(cw), Math.round(ch), false);
+  Object.assign(c.style, { width:cw+'px', height:ch+'px', left:ox+'px', top:oy+'px' });
+}
+function drawGizmoOverlay(){
+  const wrap = $('#gizmoWrap');
+  const on = state.sourceType === '3d' && state.gizmo !== 'off' && m3.renderer && m3.inner && !state.exporting;
+  if (!on){ if (wrap.style.display !== 'none') wrap.style.display = 'none'; return; }
+  positionOverlay();
+  const bg = m3.scene.background;
+  m3.scene.background = null; m3.wrap.visible = false; m3.tcHelper.visible = true;
+  m3.gr.render(m3.scene, m3.camera);
+  m3.scene.background = bg; m3.wrap.visible = true; m3.tcHelper.visible = false;
+}
+function setGizmo(mode){
+  state.gizmo = mode;
+  $('#gizmoSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.gz === mode));
+  if (m3.tc){ m3.tc.enabled = mode !== 'off'; if (mode !== 'off') m3.tc.setMode(mode); }
+  render();
+  drawGizmoOverlay();
+}
+/* Write values coming from the gizmo / orbit drag into the sliders (and keys) */
+function pushUI(vals){
+  const T = getTime(); let keyed = false;
+  for (const [id, raw] of Object.entries(vals)){
+    const s = sliderOf(id);
+    s.value = Math.max(+s.min, Math.min(+s.max, raw));
+    const v = +s.value;
+    PARAMS[id].set(v);
+    syncControl(id, v);
+    if (tl.tracks[id] && tl.tracks[id].length){
+      const k = keyAt(id, T);
+      if (k) k.v = v; else addKey(id, snapT(T), v);
+      keyed = true;
+    }
+  }
+  if (keyed) keysChanged(); else { render(); updateTimelineUI(); }
+}
+function onGizmoChange(){
+  const w = m3.wrap, M = state.model, toDeg = 180 / Math.PI;
+  const unwrap = (deg, prev) => deg + 360 * Math.round((prev - deg) / 360);   // keep multi-turn values
+  if (m3.tc.mode === 'translate'){
+    pushUI({ mPosX: w.position.x/2*100, mPosY: w.position.y/2*100, mPosZ: w.position.z/2*100 });
+  } else if (m3.tc.mode === 'rotate'){
+    // An XYZ rotation has two Euler solutions: take the one nearest the current values (no 180° flips)
+    const x = w.rotation.x*toDeg, y = w.rotation.y*toDeg, z = w.rotation.z*toDeg;
+    const cands = [[x, y, z], [x+180, 180-y, z+180]].map(([cx,cy,cz]) => [unwrap(cx, M.rotX), unwrap(cy, M.rotY), unwrap(cz, M.rotZ)]);
+    const cost = c => Math.abs(c[0]-M.rotX) + Math.abs(c[1]-M.rotY) + Math.abs(c[2]-M.rotZ);
+    const best = cost(cands[0]) <= cost(cands[1]) ? cands[0] : cands[1];
+    pushUI({ mRotX: best[0], mRotY: best[1], mRotZ: best[2] });
+  } else {
+    const s0 = M.scale / 100;   // uniform: follow whichever handle moved most
+    const s = [w.scale.x, w.scale.y, w.scale.z].reduce((a,b)=>Math.abs(b-s0) > Math.abs(a-s0) ? b : a);
+    pushUI({ mScale: s * 100 });
+  }
+}
+function wireOrbitDrag(el){
+  el.addEventListener('contextmenu', e=>e.preventDefault());
+  el.addEventListener('pointerdown', e=>{
+    if (state.gizmo === 'off' || m3.tc.axis !== null || m3.tc.dragging) return;   // a gizmo handle has it
+    if (state.model.camSource !== 'orbit') return;
+    e.preventDefault();
+    const { THREE } = m3.lib, M = state.model, cam = m3.camera;
+    const pan = e.shiftKey || e.button === 2;
+    const b = { yaw:M.yaw, pitch:M.pitch, tx:M.tgtX, ty:M.tgtY, tz:M.tgtZ };
+    const x0 = e.clientX, y0 = e.clientY;
+    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const target = new THREE.Vector3(M.tgtX/100*2, M.tgtY/100*2, M.tgtZ/100*2);
+    const worldPerPx = 2 * cam.position.distanceTo(target) * Math.tan(cam.fov*Math.PI/360) / el.getBoundingClientRect().height;
+    dragWith(ev=>{
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (pan){
+        const d = right.clone().multiplyScalar(-dx*worldPerPx).add(up.clone().multiplyScalar(dy*worldPerPx));
+        pushUI({ cTgtX: b.tx + d.x/2*100, cTgtY: b.ty + d.y/2*100, cTgtZ: b.tz + d.z/2*100 });
+      } else {
+        pushUI({ cYaw: b.yaw - dx*0.4, cPitch: Math.max(-89, Math.min(89, b.pitch + dy*0.3)) });
+      }
+    });
+  });
+  el.addEventListener('wheel', e=>{
+    if (state.gizmo === 'off') return;
+    e.preventDefault();
+    pushUI({ mZoom: state.model.zoom * Math.exp(-e.deltaY * 0.0015) });
+  }, { passive:false });
+}
+function syncCamUI(){
+  const file = state.model.camSource !== 'orbit';
+  $('#orbitCtrls').style.display = file ? 'none' : '';
+  $('#fileCamHint').style.display = file ? '' : 'none';
+  $('#camFixRow').style.display = file && m3.isFBX ? '' : 'none';
 }
 
 function resetModeLabel(){ $('#modeLabel').textContent = state.mode === 'bars' ? 'BAR DITHER' : 'SHAPE DITHER'; }
@@ -2483,13 +2692,25 @@ function wireModel(){
   $('#modelBg').addEventListener('input', e=>{ state.model.bg = e.target.value; renderAt(); });
   $('#modelLoop').addEventListener('change', e=>{ state.model.loop = e.target.checked; renderAt(); });
   $('#modelClip').addEventListener('change', e=>{ selectClip(+e.target.value); renderAt(); });
+  $('#camSource').addEventListener('change', e=>{ state.model.camSource = e.target.value; syncCamUI(); renderAt(); });
+  $('#camAxisFix').addEventListener('change', e=>{ state.model.camAxisFix = e.target.checked; renderAt(); });
+  $('#gizmoSeg').addEventListener('click', e=>{ const b = e.target.closest('button'); if (b) setGizmo(b.dataset.gz); });
+  document.addEventListener('keydown', e=>{
+    if (state.sourceType !== '3d' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const ae = document.activeElement;
+    if (ae && /input|textarea|select/i.test(ae.tagName)) return;
+    const mode = { q:'off', w:'translate', e:'rotate', r:'scale' }[e.key.toLowerCase()];
+    if (mode){ e.preventDefault(); setGizmo(mode); }
+  });
+  window.addEventListener('resize', ()=>drawGizmoOverlay());
 }
 
 /* ====================== SETTINGS SAVE / LOAD ====================== */
 const SETTING_SLIDERS = ['grid','minScale','maxScale','barCols','barRows','barGapX','barGapY','barMin','barMax','barFloor','barCeil','audioAmount','seqFps',
-  'mPosX','mPosY','mPosZ','mRotX','mRotY','mRotZ','mScale','mZoom','mLight','mAmbient','mLightAz','mLightEl'];
+  'mPosX','mPosY','mPosZ','mRotX','mRotY','mRotZ','mScale','mZoom','mLight','mAmbient','mLightAz','mLightEl',
+  'cYaw','cPitch','cRoll','cFov','cTgtX','cTgtY','cTgtZ'];
 const SETTING_COLORS  = ['bgColor','barBg','barFg','modelBg'];
-const SETTING_CHECKS  = ['bgTransparent','invert','barBgTransparent','barInvert','modelLoop'];
+const SETTING_CHECKS  = ['bgTransparent','invert','barBgTransparent','barInvert','modelLoop','camAxisFix'];
 const SETTING_SEGS = {   // key -> [segment container, data attribute]
   mode:        ['#modeSeg', 'mode'],
   aspect:      ['#aspectSeg', 'aspect'],
