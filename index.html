@@ -326,6 +326,7 @@
     <div class="seg modeSeg" id="modeSeg">
       <button data-mode="shapes" class="on">Shapes</button>
       <button data-mode="bars">Bars</button>
+      <button data-mode="blocks">Blocks</button>
     </div>
   </div>
 
@@ -628,6 +629,81 @@
 
   </div><!-- /.mode-bars -->
 
+  <!-- ============== BLOCKS MODE ============== -->
+  <div class="mode-blocks" style="display:none">
+    <div class="section">
+      <h2>Blocks</h2>
+      <div class="row">
+        <label>Columns</label>
+        <input type="range" id="blkCols" min="1" max="80" value="8" />
+        <span class="val" id="blkColsVal">8</span>
+      </div>
+      <div class="row">
+        <label>Rows</label>
+        <input type="range" id="blkRows" min="1" max="160" value="24" />
+        <span class="val" id="blkRowsVal">24</span>
+      </div>
+      <div class="row">
+        <label>Size variance</label>
+        <input type="range" id="blkVar" min="0" max="100" value="60" />
+        <span class="val" id="blkVarVal">60%</span>
+      </div>
+      <div class="row">
+        <label>Gap</label>
+        <input type="range" id="blkGap" min="0" max="40" value="0" />
+        <span class="val" id="blkGapVal">0px</span>
+      </div>
+      <div class="hint">Columns are cut first, then each column is cut into its own rows, so the edges stagger like torn strips.</div>
+    </div>
+    <div class="section">
+      <h2>Disassemble</h2>
+      <div class="row">
+        <label>Slip X</label>
+        <input type="range" id="blkShiftX" min="0" max="100" value="10" />
+        <span class="val" id="blkShiftXVal">10%</span>
+      </div>
+      <div class="row">
+        <label>Slip Y</label>
+        <input type="range" id="blkShiftY" min="0" max="100" value="35" />
+        <span class="val" id="blkShiftYVal">35%</span>
+      </div>
+      <div class="row">
+        <label>Drift X</label>
+        <input type="range" id="blkDriftX" min="0" max="100" value="4" />
+        <span class="val" id="blkDriftXVal">4%</span>
+      </div>
+      <div class="row">
+        <label>Drift Y</label>
+        <input type="range" id="blkDriftY" min="0" max="100" value="12" />
+        <span class="val" id="blkDriftYVal">12%</span>
+      </div>
+      <div class="row">
+        <label>Drop</label>
+        <input type="range" id="blkDrop" min="0" max="100" value="0" />
+        <span class="val" id="blkDropVal">0%</span>
+      </div>
+      <div class="row">
+        <label>Seed</label>
+        <input type="range" id="blkSeed" min="0" max="999" value="1" />
+        <span class="val" id="blkSeedVal">1</span>
+      </div>
+      <button class="btn ghost" id="blkShuffle" style="margin-top:6px">Shuffle (new seed)</button>
+      <div class="hint">Slip = how far each block's <i>contents</i> slide inside it (the misaligned-text look). Drift = how far the block itself moves. Drop = blocks that disappear. All sliders are keyframeable — animate Slip/Drift down to 0 to reassemble.</div>
+    </div>
+    <div class="section">
+      <h2>Background</h2>
+      <div class="row">
+        <label>Colour</label>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="color" id="blkBg" value="#1e1e1e" />
+          <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer">
+            <input type="checkbox" id="blkBgTransparent" checked /> Transparent
+          </label>
+        </div>
+      </div>
+    </div>
+  </div><!-- /.mode-blocks -->
+
   <div class="section">
     <h2>Settings</h2>
     <button class="btn ghost" id="saveSettings">Save settings (.json)</button>
@@ -710,6 +786,12 @@ const state = {
     bg: '#000000',
     bgTransparent: false,
     fg: '#ffffff',
+  },
+  // blocks mode
+  blocks: {
+    cols: 8, rows: 24, variance: 0.6, gap: 0,
+    shiftX: 0.10, shiftY: 0.35, driftX: 0.04, driftY: 0.12, drop: 0, seed: 1,
+    bg: '#1e1e1e', bgTransparent: true,
   },
   // audio
   audio: {
@@ -1081,7 +1163,7 @@ const fmtCount = n => { const r = Math.round(n*10)/10; return Number.isInteger(r
 function render(){
   if (!state.source) return;
   if (state.sourceType === '3d') render3D(getTime());
-  if (state.mode === 'bars') renderBars(); else renderShapes();
+  if (state.mode === 'bars') renderBars(); else if (state.mode === 'blocks') renderBlocks(); else renderShapes();
   if (state.sourceType === '3d') drawGizmoOverlay();
 }
 
@@ -1233,6 +1315,59 @@ function renderBars(){
 }
 
 /* ====================== SVG EXPORT ====================== */
+/* ====================== BLOCKS MODE RENDER ======================
+   Cut the frame into columns of varying width, cut every column into its own
+   rows, then slide each block's contents (slip) and the block itself (drift). */
+function blkRand(seed, a, b, k){ return hash01(((seed*73856093) ^ (a*19349663) ^ (b*83492791) ^ (k*2654435761)) | 0); }
+function blkSplit(n, length, variance, seed, a){
+  const w = [];
+  for (let i=0;i<n;i++) w.push(Math.max(0.08, 1 + variance*0.92*(blkRand(seed, a, i, 1)*2 - 1)));
+  const tot = w.reduce((x,y)=>x+y, 0), out = [];
+  let p = 0;
+  for (let i=0;i<n;i++){ const sz = w[i]/tot*length; out.push([p, sz]); p += sz; }
+  return out;
+}
+function renderBlocks(){
+  const out = computeOutputSize(); if (!out) return;
+  canvas.width = out.w; canvas.height = out.h;
+  const src = sourceRect(out), B = state.blocks;
+  const kx = src.sw / out.w, ky = src.sh / out.h;       // output px -> source px
+  const seed = Math.round(B.seed);
+  const nC = Math.max(1, Math.round(B.cols)), nR = Math.max(1, Math.round(B.rows));
+
+  ctx.clearRect(0,0,out.w,out.h);
+  if (!B.bgTransparent){ ctx.fillStyle = B.bg; ctx.fillRect(0,0,out.w,out.h); }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+
+  const ops = [];
+  state.lastFrame = { mode:'blocks', w:out.w, h:out.h, bg: B.bgTransparent ? null : B.bg, ops, src, srcW: out.srcW, srcH: out.srcH };
+  $('#resBadge').textContent = `${nC} × ${nR}`;
+
+  const g = B.gap / 2;
+  blkSplit(nC, out.w, B.variance, seed, 7).forEach(([x0, cw], ci)=>{
+    blkSplit(nR, out.h, B.variance, seed, 1000 + ci).forEach(([y0, ch], ri)=>{
+      const r = k => blkRand(seed, ci, ri, k) * 2 - 1;
+      if (B.drop > 0 && blkRand(seed, ci, ri, 9) < B.drop) return;
+      const x = x0 + g, y = y0 + g, w = cw - 2*g, h = ch - 2*g;
+      if (w < 0.5 || h < 0.5) return;
+      // where the contents come from (slip), in output px, clamped to the frame
+      let sx = x + r(2) * B.shiftX * cw, sy = y + r(3) * B.shiftY * ch;
+      sx = Math.max(0, Math.min(out.w - w, sx)); sy = Math.max(0, Math.min(out.h - h, sy));
+      // where the block lands (drift)
+      const dx = x + r(4) * B.driftX * out.w * 0.25, dy = y + r(5) * B.driftY * out.h * 0.25;
+      ctx.drawImage(state.source, src.sx + sx*kx, src.sy + sy*ky, w*kx, h*ky, dx, dy, w, h);
+      ops.push([dx, dy, w, h, sx, sy]);
+    });
+  });
+}
+
+/* Source frame at output size, as PNG data URL (for the Blocks SVG) */
+function blocksSourceDataUrl(f){
+  const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+  c.getContext('2d').drawImage(state.source, f.src.sx, f.src.sy, f.src.sw, f.src.sh, 0, 0, f.w, f.h);
+  return c.toDataURL('image/png');
+}
+
 const r2 = v => Math.round(v*100)/100;
 const escAttr = v => String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 
@@ -1277,7 +1412,14 @@ function buildFrameSvg(f){
   const parts = [`<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${f.w}" height="${f.h}" viewBox="0 0 ${f.w} ${f.h}">`];
   if (f.bg) parts.push(`<rect id="background" width="${f.w}" height="${f.h}" fill="${f.bg}"/>`);
-  if (f.mode === 'bars'){
+  if (f.mode === 'blocks'){
+    // One embedded copy of the frame; every block is a viewport onto it
+    parts.push(`<defs><image id="frame" width="${f.w}" height="${f.h}" preserveAspectRatio="none" href="${blocksSourceDataUrl(f)}" xlink:href="${blocksSourceDataUrl(f)}"/></defs>`);
+    parts.push(`<g id="blocks">`);
+    for (const [x,y,w,h,sx,sy] of f.ops)
+      parts.push(`<svg x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}" viewBox="${r2(sx)} ${r2(sy)} ${r2(w)} ${r2(h)}" preserveAspectRatio="none"><use href="#frame" xlink:href="#frame"/></svg>`);
+    parts.push(`</g>`);
+  } else if (f.mode === 'bars'){
     parts.push(`<g id="bars" fill="${f.fg}">`);
     for (const [x,y,w,h] of f.ops) parts.push(`<rect x="${r2(x)}" y="${r2(y)}" width="${r2(w)}" height="${r2(h)}"/>`);
     parts.push(`</g>`);
@@ -1501,8 +1643,10 @@ function wire(){
     state.mode = btn.dataset.mode;
     document.querySelector('.mode-shapes').style.display = state.mode==='shapes' ? '' : 'none';
     document.querySelector('.mode-bars').style.display = state.mode==='bars' ? '' : 'none';
-    $('#modeLabel').textContent = state.mode==='bars' ? 'BAR DITHER' : 'SHAPE DITHER';
-    $('#panelTitle').textContent = state.mode==='bars' ? 'Bar Dither' : 'Shape Dither';
+    document.querySelector('.mode-blocks').style.display = state.mode==='blocks' ? '' : 'none';
+    $('#modeLabel').textContent = modeLabelText();
+    $('#panelTitle').textContent = { bars:'Bar Dither', blocks:'Block Breakup' }[state.mode] || 'Shape Dither';
+    document.querySelector('.frame').classList.toggle('transparent', modeBgTransparent());
     render();
   });
 
@@ -1523,6 +1667,34 @@ function wire(){
   bv('barMax','maxThick','%', v=>+v/100);
   bv('barFloor','floor','%', v=>+v/100);
   bv('barCeil','ceiling','%', v=>+v/100);
+
+  /* ----- BLOCKS ----- */
+  const kv = (id, key, suffix='', toState=v=>+v) => {
+    const el = $('#'+id); const valEl = $('#'+id+'Val');
+    el.addEventListener('input', ()=>{ state.blocks[key] = toState(el.value); valEl.textContent = el.value + suffix; render(); });
+  };
+  kv('blkCols','cols'); kv('blkRows','rows');
+  kv('blkVar','variance','%', v=>+v/100); kv('blkGap','gap','px');
+  kv('blkShiftX','shiftX','%', v=>+v/100); kv('blkShiftY','shiftY','%', v=>+v/100);
+  kv('blkDriftX','driftX','%', v=>+v/100); kv('blkDriftY','driftY','%', v=>+v/100);
+  kv('blkDrop','drop','%', v=>+v/100); kv('blkSeed','seed');
+  $('#blkShuffle').addEventListener('click', ()=>{
+    const s = $('#blkSeed'); s.value = Math.floor(Math.random()*1000);
+    s.dispatchEvent(new Event('input', { bubbles:true }));
+  });
+  $('#blkBg').addEventListener('input', e=>{
+    state.blocks.bg = e.target.value;
+    if (state.blocks.bgTransparent){
+      state.blocks.bgTransparent = false; $('#blkBgTransparent').checked = false;
+      document.querySelector('.frame').classList.remove('transparent');
+    }
+    render();
+  });
+  $('#blkBgTransparent').addEventListener('change', e=>{
+    state.blocks.bgTransparent = e.target.checked;
+    document.querySelector('.frame').classList.toggle('transparent', e.target.checked);
+    render();
+  });
 
   /* ----- BARS: Direction ----- */
   $('#barDirSeg').addEventListener('click', e=>{
@@ -1858,6 +2030,16 @@ const PARAMS = {
   barFloor:    { label:'Floor',           mode:'bars', suffix:'%', set:v=>{ state.bars.floor = v/100; } },
   barCeil:     { label:'Ceiling',         mode:'bars', suffix:'%', set:v=>{ state.bars.ceiling = v/100; } },
   audioAmount: { label:'Audio influence', mode:'bars', suffix:'%', set:v=>{ state.audio.amount = v/100; } },
+  blkCols:     { label:'Block columns',   mode:'blocks', set:v=>{ state.blocks.cols = Math.max(1, v); } },
+  blkRows:     { label:'Block rows',      mode:'blocks', set:v=>{ state.blocks.rows = Math.max(1, v); } },
+  blkVar:      { label:'Size variance',   mode:'blocks', suffix:'%', set:v=>{ state.blocks.variance = v/100; } },
+  blkGap:      { label:'Block gap',       mode:'blocks', suffix:'px', set:v=>{ state.blocks.gap = v; } },
+  blkShiftX:   { label:'Slip X',          mode:'blocks', suffix:'%', set:v=>{ state.blocks.shiftX = v/100; } },
+  blkShiftY:   { label:'Slip Y',          mode:'blocks', suffix:'%', set:v=>{ state.blocks.shiftY = v/100; } },
+  blkDriftX:   { label:'Drift X',         mode:'blocks', suffix:'%', set:v=>{ state.blocks.driftX = v/100; } },
+  blkDriftY:   { label:'Drift Y',         mode:'blocks', suffix:'%', set:v=>{ state.blocks.driftY = v/100; } },
+  blkDrop:     { label:'Drop',            mode:'blocks', suffix:'%', set:v=>{ state.blocks.drop = v/100; } },
+  blkSeed:     { label:'Seed',            mode:'blocks', set:v=>{ state.blocks.seed = v; } },
   mPosX:       { label:'Position X',      mode:'model', suffix:'%', set:v=>{ state.model.posX = v; } },
   mPosY:       { label:'Position Y',      mode:'model', suffix:'%', set:v=>{ state.model.posY = v; } },
   mPosZ:       { label:'Position Z',      mode:'model', suffix:'%', set:v=>{ state.model.posZ = v; } },
@@ -2668,7 +2850,9 @@ function syncCamUI(){
   $('#camFixRow').style.display = file && m3.isFBX ? '' : 'none';
 }
 
-function resetModeLabel(){ $('#modeLabel').textContent = state.mode === 'bars' ? 'BAR DITHER' : 'SHAPE DITHER'; }
+function modeLabelText(){ return { bars:'BAR DITHER', blocks:'BLOCK BREAKUP' }[state.mode] || 'SHAPE DITHER'; }
+function modeBgTransparent(){ return state.mode === 'bars' ? state.bars.bgTransparent : state.mode === 'blocks' ? state.blocks.bgTransparent : state.bgTransparent; }
+function resetModeLabel(){ $('#modeLabel').textContent = modeLabelText(); }
 
 function wireModel(){
   for (const id of MODEL_SLIDERS){
@@ -2707,10 +2891,11 @@ function wireModel(){
 
 /* ====================== SETTINGS SAVE / LOAD ====================== */
 const SETTING_SLIDERS = ['grid','minScale','maxScale','barCols','barRows','barGapX','barGapY','barMin','barMax','barFloor','barCeil','audioAmount','seqFps',
+  'blkCols','blkRows','blkVar','blkGap','blkShiftX','blkShiftY','blkDriftX','blkDriftY','blkDrop','blkSeed',
   'mPosX','mPosY','mPosZ','mRotX','mRotY','mRotZ','mScale','mZoom','mLight','mAmbient','mLightAz','mLightEl',
   'cYaw','cPitch','cRoll','cFov','cTgtX','cTgtY','cTgtZ'];
-const SETTING_COLORS  = ['bgColor','barBg','barFg','modelBg'];
-const SETTING_CHECKS  = ['bgTransparent','invert','barBgTransparent','barInvert','modelLoop','camAxisFix'];
+const SETTING_COLORS  = ['bgColor','barBg','barFg','modelBg','blkBg'];
+const SETTING_CHECKS  = ['bgTransparent','invert','barBgTransparent','barInvert','modelLoop','camAxisFix','blkBgTransparent'];
 const SETTING_SEGS = {   // key -> [segment container, data attribute]
   mode:        ['#modeSeg', 'mode'],
   aspect:      ['#aspectSeg', 'aspect'],
@@ -2791,7 +2976,7 @@ async function applySettings(o){
   } finally {
     tl.applying = false;
   }
-  const transparent = state.mode === 'bars' ? state.bars.bgTransparent : state.bgTransparent;
+  const transparent = modeBgTransparent();
   document.querySelector('.frame').classList.toggle('transparent', transparent);
   if (o.timeline && o.timeline.tracks) deserialize(o.timeline);
   else keysChanged();
@@ -2809,7 +2994,7 @@ async function loadSettingsFile(file){
 function flashBadge(text){
   const b = $('#modeLabel');
   b.textContent = text.toUpperCase();
-  setTimeout(()=>{ b.textContent = state.mode === 'bars' ? 'BAR DITHER' : 'SHAPE DITHER'; }, 1400);
+  setTimeout(()=>{ b.textContent = modeLabelText(); }, 1400);
 }
 
 function wireSettings(){
