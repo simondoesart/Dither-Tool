@@ -119,6 +119,8 @@
     flex:1;background:transparent;color:#cfcfd3;border:0;padding:7px 8px;font-size:12px;border-radius:6px;cursor:pointer;
   }
   .seg button.on{background:#fff;color:#000;font-weight:600}
+  #aspectSeg button{flex:1;padding-left:2px;padding-right:2px}
+  .cv-size input[type=number]{width:64px;background:#0c0c0e;color:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 6px;font:inherit;font-size:12px}
 
   /* SVG slots grid */
   .slots{display:grid;grid-template-columns:repeat(7, 1fr);gap:6px}
@@ -339,13 +341,25 @@
     <div class="hint" style="margin-top:6px">Images, video, or 3D models: <b>.fbx</b> (incl. animated) and <b>.glb</b>.</div>
     <button class="btn ghost" id="pasteBtn" style="margin-top:6px">Paste from clipboard</button>
     <div class="hint">From Figma: select frame → <kbd>⌘⇧C</kbd> (Copy as PNG) → press <kbd>⌘V</kbd> here, or click Paste.</div>
-    <div class="row" style="margin-top:10px">
-      <label>Aspect ratio</label>
-      <div class="seg" id="aspectSeg">
-        <button data-aspect="original" class="on">Original</button>
-        <button data-aspect="1:1">1 : 1</button>
+    <div style="margin-top:12px;font-size:11px;color:var(--muted);margin-bottom:6px">Canvas size</div>
+    <div class="seg" id="aspectSeg" style="margin-bottom:8px">
+      <button data-aspect="original" class="on">Source</button>
+      <button data-aspect="1:1">1:1</button>
+      <button data-aspect="4:5">4:5</button>
+      <button data-aspect="16:9">16:9</button>
+      <button data-aspect="9:16">9:16</button>
+      <button data-aspect="custom">Custom</button>
+    </div>
+    <div class="row cv-size">
+      <label>Size (px)</label>
+      <div style="display:flex;align-items:center;gap:6px">
+        <input type="number" id="cvW" min="16" max="8192" step="1" value="1600" />
+        <span style="color:var(--muted)">×</span>
+        <input type="number" id="cvH" min="16" max="8192" step="1" value="1600" />
+        <button class="btn ghost" id="cvSwap" title="Swap width and height" style="width:auto;padding:4px 8px">⇄</button>
       </div>
     </div>
+    <div class="hint">The image fills the canvas and is cropped to fit, centred. Exports use this exact size (max 8192 px). The preview is drawn at up to 1600 px for large canvases.</div>
   </div>
 
   <!-- ============== 3D MODEL (shown when an FBX / GLB is loaded) ============== -->
@@ -758,7 +772,9 @@
 const state = {
   source: null,        // HTMLImageElement | HTMLVideoElement
   sourceType: null,    // 'image' | 'video'
-  aspect: 'original',  // 'original' | '1:1'
+  aspect: 'original',  // 'original' | '1:1' | '4:5' | '16:9' | '9:16' | 'custom'
+  canvas: { w: 1600, h: 1600 },   // output size when aspect isn't 'original'
+  exportFull: false,  // true while exporting: draw at the full canvas size
   mode: 'shapes',      // 'shapes' | 'bars'
   // shapes mode
   grid: 64,
@@ -1052,17 +1068,19 @@ function getSourceDims(){
   }
 }
 
+const CANVAS_PRESETS = { '1:1':[1600,1600], '4:5':[1280,1600], '16:9':[1920,1080], '9:16':[1080,1920] };
 function computeOutputSize(){
   const d = getSourceDims(); if (!d) return null;
-  let w = d.w, h = d.h;
-  if (state.aspect === '1:1'){
-    const s = Math.min(w, h);
-    w = s; h = s;
+  if (state.aspect === 'original'){
+    // Cap output canvas resolution to keep things snappy
+    const sc = Math.min(1, 1600/Math.max(d.w,d.h));
+    return { w: Math.round(d.w*sc), h: Math.round(d.h*sc), srcW: d.w, srcH: d.h };
   }
-  // Cap output canvas resolution to keep things snappy
-  const MAX = 1600;
-  const sc = Math.min(1, MAX/Math.max(w,h));
-  return { w: Math.round(w*sc), h: Math.round(h*sc), srcW: d.w, srcH: d.h };
+  let w = state.canvas.w, h = state.canvas.h;
+  // Preview at <=1600px; exports render at the exact canvas size
+  const cap = (state.exportFull || state.exporting) ? 8192 : 1600;
+  const sc = Math.min(1, cap/Math.max(w,h));
+  return { w: Math.max(1, Math.round(w*sc)), h: Math.max(1, Math.round(h*sc)), srcW: d.w, srcH: d.h };
 }
 
 /* ====================== GRID LAYOUT ======================
@@ -1152,9 +1170,11 @@ function cellLum(data, fineW, cx, cy){
 }
 function sourceRect(out){
   let sx=0, sy=0, sw=out.srcW, sh=out.srcH;
-  if (state.aspect === '1:1'){
-    const s = Math.min(out.srcW, out.srcH);
-    sx = (out.srcW - s)/2; sy = (out.srcH - s)/2; sw = s; sh = s;
+  if (state.aspect !== 'original'){
+    // centre-crop the source to the canvas aspect (cover)
+    const ar = out.w / out.h;
+    if (sw / sh > ar){ const nw = sh * ar; sx = (sw - nw)/2; sw = nw; }
+    else { const nh = sw / ar; sy = (sh - nh)/2; sh = nh; }
   }
   return { sx, sy, sw, sh };
 }
@@ -1165,6 +1185,7 @@ function render(){
   if (state.sourceType === '3d') render3D(getTime());
   if (state.mode === 'bars') renderBars(); else if (state.mode === 'blocks') renderBlocks(); else renderShapes();
   if (state.sourceType === '3d') drawGizmoOverlay();
+  syncCanvasInputs();
 }
 
 function renderShapes(){
@@ -1544,7 +1565,7 @@ function wire(){
   $('#aspectSeg').addEventListener('click', e=>{
     const btn = e.target.closest('button'); if (!btn) return;
     $('#aspectSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b===btn));
-    state.aspect = btn.dataset.aspect; render();
+    setAspect(btn.dataset.aspect);
   });
 
   // Scale mode
@@ -1613,14 +1634,14 @@ function wire(){
     if (!state.source) return alert('Load an image or video first.');
     const a = document.createElement('a');
     a.download = `dither-${Date.now()}.png`;
-    a.href = canvas.toDataURL('image/png');
+    withFullSize(()=>{ a.href = canvas.toDataURL('image/png'); });
     a.click();
   });
 
   // Save SVG
   $('#saveSvg').addEventListener('click', ()=>{
     if (!state.source || !state.lastFrame) return alert('Load an image or video first.');
-    const svg = buildFrameSvg(state.lastFrame);
+    let svg; withFullSize(()=>{ svg = buildFrameSvg(state.lastFrame); });
     const a = document.createElement('a');
     a.download = `dither-${Date.now()}.svg`;
     a.href = URL.createObjectURL(new Blob([svg], { type:'image/svg+xml' }));
@@ -1918,6 +1939,45 @@ async function exportImageSequence(){
   if (wasPlaying){ tl.playing = true; updatePlayBtn(); startLoop(); }
 }
 
+/* ====================== CANVAS SIZE ====================== */
+/* Render once at the exact canvas size (not the preview cap), run fn, restore */
+function withFullSize(fn){
+  const big = state.aspect !== 'original' && Math.max(state.canvas.w, state.canvas.h) > 1600;
+  if (big){ state.exportFull = true; render(); }
+  try { fn(); } finally { if (big){ state.exportFull = false; render(); } }
+}
+function syncCanvasInputs(){
+  let w = state.canvas.w, h = state.canvas.h;
+  if (state.aspect === 'original'){ const o = computeOutputSize(); if (o){ w = o.w; h = o.h; } }
+  if (document.activeElement !== $('#cvW')) $('#cvW').value = w;
+  if (document.activeElement !== $('#cvH')) $('#cvH').value = h;
+}
+function setAspect(a){
+  state.aspect = a;
+  if (CANVAS_PRESETS[a]){ state.canvas.w = CANVAS_PRESETS[a][0]; state.canvas.h = CANVAS_PRESETS[a][1]; }
+  $('#aspectSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.aspect===a));
+  syncCanvasInputs();
+  render();
+}
+function wireCanvasSize(){
+  const apply = ()=>{
+    const cl = v => Math.max(16, Math.min(8192, Math.round(+v) || 16));
+    const w = cl($('#cvW').value), h = cl($('#cvH').value);
+    // keep the current crop as the starting point when leaving "Source"
+    state.canvas.w = w; state.canvas.h = h;
+    state.aspect = 'custom';
+    $('#aspectSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.aspect==='custom'));
+    render();
+  };
+  ['cvW','cvH'].forEach(id=>{
+    $('#'+id).addEventListener('change', apply);
+    $('#'+id).addEventListener('keydown', e=>{ if (e.key === 'Enter') e.target.blur(); });
+  });
+  $('#cvSwap').addEventListener('click', ()=>{
+    const w = $('#cvW').value; $('#cvW').value = $('#cvH').value; $('#cvH').value = w; apply();
+  });
+}
+
 async function resetAll(){
   state.aspect = 'original'; state.grid = 64; state.bg = '#000000'; state.bgTransparent = false;
   state.invert = false; state.minScale = 0.2; state.maxScale = 1.0; state.scaleMode = 'midtone';
@@ -1929,6 +1989,7 @@ async function resetAll(){
   $('#minScale').value = 20; $('#minScaleVal').textContent = '20%';
   $('#maxScale').value = 100; $('#maxScaleVal').textContent = '100%';
   $('#aspectSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.aspect==='original'));
+  syncCanvasInputs();
   $('#scaleMode').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.mode==='midtone'));
   // Reset shapes
   await loadDefaults();
@@ -2753,9 +2814,12 @@ function positionOverlay(){
   Object.assign(wrap.style, { left:(r.left-fr.left)+'px', top:(r.top-fr.top)+'px', width:r.width+'px', height:r.height+'px' });
   const W = src.width, H = src.height;
   let cw = r.width, ch = r.height, ox = 0, oy = 0;
-  if (state.aspect === '1:1'){   // the dither shows the centre square of the render
-    const sq = Math.min(W, H), k = r.width / sq;
-    cw = W*k; ch = H*k; ox = -(W-sq)/2*k; oy = -(H-sq)/2*k;
+  if (state.aspect !== 'original'){   // the dither shows a centre crop of the render
+    const o = computeOutputSize(), sr = o && sourceRect(o);
+    if (sr){
+      const k = r.width / sr.sw;
+      cw = W*k; ch = H*k; ox = -sr.sx*k; oy = -sr.sy*k;
+    }
   }
   const sz = m3.gr.getSize(m3.tmp.v2);
   if (Math.round(sz.x) !== Math.round(cw) || Math.round(sz.y) !== Math.round(ch)) m3.gr.setSize(Math.round(cw), Math.round(ch), false);
@@ -2912,6 +2976,7 @@ function serializeSettings(){
     app: 'shape-dither-settings', version: 1, savedAt: new Date().toISOString(),
     segments: {
       mode: state.mode, aspect: state.aspect, scaleMode: state.scaleMode,
+      canvasW: String(state.canvas.w), canvasH: String(state.canvas.h),
       barDirection: state.bars.direction, audioMode: state.audio.mode,
       modelAspect: state.model.aspect, modelShading: state.model.shading,
     },
@@ -2939,6 +3004,10 @@ async function applySettings(o){
       if (typeof seg[key] !== 'string') continue;
       const btn = [...document.querySelectorAll(`${sel} button`)].find(b => b.dataset[attr] === seg[key]);
       if (btn) btn.click();
+    }
+    if (isFinite(+seg.canvasW) && isFinite(+seg.canvasH) && +seg.canvasW >= 16 && +seg.canvasH >= 16){
+      state.canvas.w = Math.min(8192, Math.round(+seg.canvasW)); state.canvas.h = Math.min(8192, Math.round(+seg.canvasH));
+      syncCanvasInputs(); render();
     }
     if (['smooth','split','snap'].includes(o.gridMotion)) state.gridMotion = o.gridMotion;
     if (['random','center','sweep'].includes(o.splitOrder)) state.splitOrder = o.splitOrder;
@@ -3165,6 +3234,7 @@ function wireTimeline(){
 
 (async function init(){
   wire();
+  wireCanvasSize();
   await loadDefaults();
   makeValsEditable();
   wireTimeline();
