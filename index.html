@@ -359,7 +359,29 @@
         <button class="btn ghost" id="cvSwap" title="Swap width and height" style="width:auto;padding:4px 8px">⇄</button>
       </div>
     </div>
-    <div class="hint">The image fills the canvas and is cropped to fit, centred. Exports use this exact size (max 8192 px). The preview is drawn at up to 1600 px for large canvases.</div>
+    <div style="margin-top:12px;font-size:11px;color:var(--muted);margin-bottom:6px">Image placement</div>
+    <div class="row">
+      <label>Scale</label>
+      <input type="range" id="imgScale" min="10" max="400" value="100" />
+      <span class="val" id="imgScaleVal">100%</span>
+    </div>
+    <div class="row">
+      <label>Position X</label>
+      <input type="range" id="imgX" min="-100" max="100" value="0" />
+      <span class="val" id="imgXVal">0%</span>
+    </div>
+    <div class="row">
+      <label>Position Y</label>
+      <input type="range" id="imgY" min="-100" max="100" value="0" />
+      <span class="val" id="imgYVal">0%</span>
+    </div>
+    <div class="seg" id="imgFitSeg" style="margin-bottom:8px">
+      <button data-fit="fill">Fill</button>
+      <button data-fit="fit">Fit</button>
+      <button data-fit="center">Centre</button>
+    </div>
+    <div class="hint">Drag the preview to move the image, scroll over it to scale. 100% = fills the canvas. Empty canvas areas stay empty (background / transparent). All three are keyframeable.</div>
+    <div class="hint">At 100% / 0 / 0 the image fills the canvas and is cropped to fit, centred. Exports use this exact size (max 8192 px). The preview is drawn at up to 1600 px for large canvases.</div>
   </div>
 
   <!-- ============== 3D MODEL (shown when an FBX / GLB is loaded) ============== -->
@@ -773,7 +795,8 @@ const state = {
   source: null,        // HTMLImageElement | HTMLVideoElement
   sourceType: null,    // 'image' | 'video'
   aspect: 'original',  // 'original' | '1:1' | '4:5' | '16:9' | '9:16' | 'custom'
-  canvas: { w: 1600, h: 1600 },   // output size when aspect isn't 'original'
+  canvas: { w: 1600, h: 1600 },
+  img: { scale: 1, x: 0, y: 0 },   // placement inside the canvas (1 = cover)   // output size when aspect isn't 'original'
   exportFull: false,  // true while exporting: draw at the full canvas size
   mode: 'shapes',      // 'shapes' | 'bars'
   // shapes mode
@@ -1154,7 +1177,7 @@ function sampleGrid(LX, LY, src){
   };
   const ax = axis(LX.w0, LX.w1, src.sx, src.sw, LX.fine);
   const ay = axis(LY.w0, LY.w1, src.sy, src.sh, LY.fine);
-  if (ax.sl > 0 && ay.sl > 0) sctx.drawImage(state.source, ax.s, ay.s, ax.sl, ay.sl, ax.d, ay.d, ax.dl, ay.dl);
+  if (ax.sl > 0 && ay.sl > 0) sctx.drawImage(frameSource(), ax.s, ay.s, ax.sl, ay.sl, ax.d, ay.d, ax.dl, ay.dl);
   try { return sctx.getImageData(0, 0, LX.fine, LY.fine).data; }
   catch(e){ console.warn('getImageData blocked (CORS?)', e); return null; }
 }
@@ -1166,9 +1189,46 @@ function cellLum(data, fineW, cx, cy){
     if (!a) continue;
     sum += (0.2126*data[i] + 0.7152*data[i+1] + 0.0722*data[i+2]) * a; wsum += a;
   }
-  return wsum ? sum / wsum / 255 : 0;
+  return wsum ? sum / wsum / 255 : -1;   // -1 = nothing there (empty canvas area)
+}
+/* Image placement: the source is composed onto a canvas-sized stage
+   (scale / position), and every mode dithers that stage. */
+const stage = document.createElement('canvas');
+const stx = stage.getContext('2d');
+function coverRect(out){
+  let sx=0, sy=0, sw=out.srcW, sh=out.srcH;
+  if (state.aspect !== 'original'){
+    const ar = out.w / out.h;
+    if (sw / sh > ar){ const nw = sh * ar; sx = (sw - nw)/2; sw = nw; }
+    else { const nh = sw / ar; sy = (sh - nh)/2; sh = nh; }
+  }
+  return { sx, sy, sw, sh };
+}
+function imgIsIdentity(){ return state.img.scale === 1 && state.img.x === 0 && state.img.y === 0; }
+/* Where the full source image lands on the output canvas (output px) */
+function imagePlacement(out){
+  const c = coverRect(out), k = out.w / c.sw * state.img.scale;   // output px per source px
+  const w = out.srcW * k, h = out.srcH * k;
+  const cx = out.w/2 + state.img.x/100 * out.w, cy = out.h/2 + state.img.y/100 * out.h;
+  // the cover-crop centre sits at the canvas centre at 0/0
+  const ccx = (c.sx + c.sw/2) * k, ccy = (c.sy + c.sh/2) * k;
+  return { x: cx - ccx, y: cy - ccy, w, h };
+}
+function frameSource(){ return state._stage || state.source; }
+function prepareStage(out){
+  if (imgIsIdentity()){ state._stage = null; return; }
+  if (stage.width !== out.w || stage.height !== out.h){ stage.width = out.w; stage.height = out.h; }
+  stx.clearRect(0, 0, out.w, out.h);
+  stx.imageSmoothingEnabled = true; stx.imageSmoothingQuality = 'high';
+  const P = imagePlacement(out);
+  stx.drawImage(state.source, P.x, P.y, P.w, P.h);
+  state._stage = stage;
 }
 function sourceRect(out){
+  if (state._stage) return { sx:0, sy:0, sw:out.w, sh:out.h };
+  return coverRect(out);
+}
+function _unusedOldSourceRect(out){
   let sx=0, sy=0, sw=out.srcW, sh=out.srcH;
   if (state.aspect !== 'original'){
     // centre-crop the source to the canvas aspect (cover)
@@ -1183,6 +1243,7 @@ const fmtCount = n => { const r = Math.round(n*10)/10; return Number.isInteger(r
 function render(){
   if (!state.source) return;
   if (state.sourceType === '3d') render3D(getTime());
+  { const o = computeOutputSize(); if (o) prepareStage(o); }
   if (state.mode === 'bars') renderBars(); else if (state.mode === 'blocks') renderBlocks(); else renderShapes();
   if (state.sourceType === '3d') drawGizmoOverlay();
   syncCanvasInputs();
@@ -1222,6 +1283,7 @@ function renderShapes(){
       const cellSize = Math.min(cxl.size, cyl.size);
       // perceptual luminance
       let L = cellLum(data, LX.fine, cxl, cyl);
+      if (L < 0) continue;
       if (state.invert) L = 1 - L;
 
       // Bucket index 0..6
@@ -1300,6 +1362,7 @@ function renderBars(){
     for (const cxl of LX.cells){
       const innerW = Math.max(0, cxl.size * (1 - state.bars.gapX));
       let L = cellLum(data, LX.fine, cxl, cyl);
+      if (L < 0) continue;
       if (state.bars.invert) L = 1 - L;
 
       // Floor cutoff — skip cells whose source luminance is below the floor.
@@ -1376,7 +1439,7 @@ function renderBlocks(){
       sx = Math.max(0, Math.min(out.w - w, sx)); sy = Math.max(0, Math.min(out.h - h, sy));
       // where the block lands (drift)
       const dx = x + r(4) * B.driftX * out.w * 0.25, dy = y + r(5) * B.driftY * out.h * 0.25;
-      ctx.drawImage(state.source, src.sx + sx*kx, src.sy + sy*ky, w*kx, h*ky, dx, dy, w, h);
+      ctx.drawImage(frameSource(), src.sx + sx*kx, src.sy + sy*ky, w*kx, h*ky, dx, dy, w, h);
       ops.push([dx, dy, w, h, sx, sy]);
     });
   });
@@ -1385,7 +1448,7 @@ function renderBlocks(){
 /* Source frame at output size, as PNG data URL (for the Blocks SVG) */
 function blocksSourceDataUrl(f){
   const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
-  c.getContext('2d').drawImage(state.source, f.src.sx, f.src.sy, f.src.sw, f.src.sh, 0, 0, f.w, f.h);
+  c.getContext('2d').drawImage(frameSource(), f.src.sx, f.src.sy, f.src.sw, f.src.sh, 0, 0, f.w, f.h);
   return c.toDataURL('image/png');
 }
 
@@ -1959,6 +2022,44 @@ function setAspect(a){
   syncCanvasInputs();
   render();
 }
+function wireImagePlacement(){
+  const iv = (id, key, toState) => {
+    const el = $('#'+id), valEl = $('#'+id+'Val');
+    el.addEventListener('input', ()=>{ state.img[key] = toState(+el.value); valEl.textContent = el.value + '%'; render(); });
+  };
+  iv('imgScale','scale', v=>Math.max(0.01, v/100));
+  iv('imgX','x', v=>v);
+  iv('imgY','y', v=>v);
+  $('#imgFitSeg').addEventListener('click', e=>{
+    const b = e.target.closest('button'); if (!b) return;
+    const o = computeOutputSize();
+    if (b.dataset.fit === 'fill') pushUI({ imgScale:100, imgX:0, imgY:0 });
+    else if (b.dataset.fit === 'center') pushUI({ imgX:0, imgY:0 });
+    else if (o){
+      // contain: whole image visible
+      const c = coverRect(o);
+      const fit = Math.min(o.w / o.srcW, o.h / o.srcH) / (o.w / c.sw);
+      pushUI({ imgScale: Math.round(fit*100), imgX:0, imgY:0 });
+    }
+  });
+  // drag to move / wheel to scale on the preview (not for 3D, which has its own camera drag)
+  canvas.addEventListener('pointerdown', e=>{
+    if (!state.source || state.sourceType === '3d' || e.button !== 0) return;
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const bx = state.img.x, by = state.img.y;
+    canvas.style.cursor = 'grabbing';
+    dragWith(ev=>{
+      pushUI({ imgX: Math.round((bx + (ev.clientX - x0) / r.width * 100)*10)/10,
+               imgY: Math.round((by + (ev.clientY - y0) / r.height * 100)*10)/10 });
+    }, ()=>{ canvas.style.cursor = ''; });
+  });
+  canvas.addEventListener('wheel', e=>{
+    if (!state.source || state.sourceType === '3d') return;
+    e.preventDefault();
+    pushUI({ imgScale: Math.round(state.img.scale * 100 * Math.exp(-e.deltaY * 0.0015)) });
+  }, { passive:false });
+}
 function wireCanvasSize(){
   const apply = ()=>{
     const cl = v => Math.max(16, Math.min(8192, Math.round(+v) || 16));
@@ -2091,6 +2192,9 @@ const PARAMS = {
   barFloor:    { label:'Floor',           mode:'bars', suffix:'%', set:v=>{ state.bars.floor = v/100; } },
   barCeil:     { label:'Ceiling',         mode:'bars', suffix:'%', set:v=>{ state.bars.ceiling = v/100; } },
   audioAmount: { label:'Audio influence', mode:'bars', suffix:'%', set:v=>{ state.audio.amount = v/100; } },
+  imgScale:    { label:'Image scale',     mode:'image', suffix:'%', set:v=>{ state.img.scale = Math.max(0.01, v/100); } },
+  imgX:        { label:'Image X',         mode:'image', suffix:'%', set:v=>{ state.img.x = v; } },
+  imgY:        { label:'Image Y',         mode:'image', suffix:'%', set:v=>{ state.img.y = v; } },
   blkCols:     { label:'Block columns',   mode:'blocks', set:v=>{ state.blocks.cols = Math.max(1, v); } },
   blkRows:     { label:'Block rows',      mode:'blocks', set:v=>{ state.blocks.rows = Math.max(1, v); } },
   blkVar:      { label:'Size variance',   mode:'blocks', suffix:'%', set:v=>{ state.blocks.variance = v/100; } },
@@ -2314,7 +2418,7 @@ function rebuildTracks(){
   for (const id of ids){
     const p = PARAMS[id];
     const row = document.createElement('div');
-    const dim = p.mode === 'model' ? state.sourceType !== '3d' : p.mode !== state.mode;
+    const dim = p.mode === 'image' ? false : p.mode === 'model' ? state.sourceType !== '3d' : p.mode !== state.mode;
     row.className = 'tl-row' + (dim ? ' other-mode' : '');
     row.dataset.param = id;
     row.innerHTML = `<div class="tl-label">
@@ -2815,7 +2919,7 @@ function positionOverlay(){
   const W = src.width, H = src.height;
   let cw = r.width, ch = r.height, ox = 0, oy = 0;
   if (state.aspect !== 'original'){   // the dither shows a centre crop of the render
-    const o = computeOutputSize(), sr = o && sourceRect(o);
+    const o = computeOutputSize(), sr = o && coverRect(o);
     if (sr){
       const k = r.width / sr.sw;
       cw = W*k; ch = H*k; ox = -sr.sx*k; oy = -sr.sy*k;
@@ -2955,7 +3059,7 @@ function wireModel(){
 
 /* ====================== SETTINGS SAVE / LOAD ====================== */
 const SETTING_SLIDERS = ['grid','minScale','maxScale','barCols','barRows','barGapX','barGapY','barMin','barMax','barFloor','barCeil','audioAmount','seqFps',
-  'blkCols','blkRows','blkVar','blkGap','blkShiftX','blkShiftY','blkDriftX','blkDriftY','blkDrop','blkSeed',
+  'imgScale','imgX','imgY','blkCols','blkRows','blkVar','blkGap','blkShiftX','blkShiftY','blkDriftX','blkDriftY','blkDrop','blkSeed',
   'mPosX','mPosY','mPosZ','mRotX','mRotY','mRotZ','mScale','mZoom','mLight','mAmbient','mLightAz','mLightEl',
   'cYaw','cPitch','cRoll','cFov','cTgtX','cTgtY','cTgtZ'];
 const SETTING_COLORS  = ['bgColor','barBg','barFg','modelBg','blkBg'];
@@ -3235,6 +3339,7 @@ function wireTimeline(){
 (async function init(){
   wire();
   wireCanvasSize();
+  wireImagePlacement();
   await loadDefaults();
   makeValsEditable();
   wireTimeline();
